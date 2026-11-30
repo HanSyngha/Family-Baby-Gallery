@@ -686,6 +686,10 @@ export default function Gallery({ user, onLogout }: Props) {
         <div className={styles.selectBar}>
           <span className={styles.selectCount}>{selectedIds.size}개 선택됨</span>
           <div className={styles.selectActions}>
+          <button className={styles.clearSelBtn} onClick={exitSelectMode} title="선택 해제">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
+            <span>선택해제</span>
+          </button>
           <button
             className={styles.playBtn}
             onClick={playSelected}
@@ -693,7 +697,7 @@ export default function Gallery({ user, onLogout }: Props) {
             title="선택 항목 반복재생"
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z" /></svg>
-            재생
+            <span>재생</span>
           </button>
           <button
             className={styles.downloadBtn}
@@ -702,7 +706,7 @@ export default function Gallery({ user, onLogout }: Props) {
             title="선택 항목 다운로드"
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
-            저장
+            <span>저장</span>
           </button>
           <button
             className={styles.shareBtn}
@@ -710,12 +714,12 @@ export default function Gallery({ user, onLogout }: Props) {
             disabled={selectedIds.size === 0 || sharing}
           >
             {sharing ? (
-              <><div className={styles.shareBtnSpinner} />공유 중...</>
+              <><div className={styles.shareBtnSpinner} /><span>공유 중</span></>
             ) : (
               <><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                 <circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" />
                 <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" /><line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
-              </svg>공유</>
+              </svg><span>공유</span></>
             )}
           </button>
           </div>
