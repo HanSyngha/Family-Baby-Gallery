@@ -53,8 +53,8 @@
   white-space: nowrap;
 }
 
-/* 14px로도 안 들어가면(갤폴드 접힘 등) 로고만 남긴다 */
-@container (max-width: 92px) {
+/* 14px로도 안 들어가면(갤폴드 접힘 등) 로고만 남긴다. 14px 제목 폭 ≈ 90px */
+@container (max-width: 89px) {
   .headerTitle { display: none; }
 }
 
@@ -68,7 +68,7 @@
 @media (max-width: 639px) {
   .header { padding-left: 14px; padding-right: 14px; }
   .headerLeft { gap: 8px; }
-  .headerRight { gap: 4px; }
+  .headerRight { gap: 2px; }
 }
 
 /* 갤폴드 접힘(280px): 버튼 5개 + 아바타가 들어가도록 간격·버튼 폭을 줄인다 */
