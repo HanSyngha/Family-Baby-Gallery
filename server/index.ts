@@ -12,12 +12,17 @@ import { registerUserRoutes } from './routes/user.js';
 import { registerGameRoutes } from './routes/game.js';
 import { registerPushRoutes } from './push.js';
 
-const app = Fastify({ logger: true });
+// Node 20 기본 requestTimeout(5분)은 국제망 대용량 영상 업로드를 강제 종료시키므로 해제한다.
+const app = Fastify({ logger: true, requestTimeout: 0 });
 
 // 플러그인 등록
 await app.register(fastifyCors, { origin: true, credentials: true });
 await app.register(fastifyCookie);
 await app.register(fastifyMultipart, { limits: { fileSize: 10 * 1024 * 1024 * 1024 } }); // 10GB
+// 청크 업로드용 raw 바이너리 스트림 파서 (메모리 버퍼링 없이 디스크로 직행)
+app.addContentTypeParser('application/octet-stream', (_req, payload, done) => {
+  done(null, payload);
+});
 
 // 캐시 제어
 app.addHook('onSend', (request, reply, _payload, done) => {

@@ -102,10 +102,11 @@ export const api = {
   getMe: () => request<User>('/auth/me', { skipAuthRedirect: true }),
   logout: () => request<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
 
-  getMedia: (cursor?: string | null, sort?: string) => {
+  getMedia: (cursor?: string | null, sort?: string, limit?: number) => {
     const params = new URLSearchParams();
     if (cursor) params.set('cursor', cursor);
     if (sort) params.set('sort', sort);
+    if (limit) params.set('limit', String(limit));
     const qs = params.toString();
     return request<{ items: MediaItem[]; nextCursor: string | null }>(
       `/media${qs ? `?${qs}` : ''}`,
@@ -138,31 +139,184 @@ export const api = {
   getGameTimeline: () => request<{ birth: string; totalDays: number; days: Record<string, { n: number; v: number }>; events: any[] }>('/game/timeline'),
   getMediaIds: () => request<{ items: { id: number; filename: string; type: string; createdAt: string }[] }>('/media/ids'),
 
-  uploadFile: (file: File, onProgress?: (pct: number) => void) => {
-    return new Promise<{ ok: boolean; filename?: string; duplicate?: boolean }>((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open('POST', `${BASE}/media/upload`);
-      xhr.withCredentials = true;
-      xhr.setRequestHeader('X-App-Mode', IS_PWA ? 'pwa' : 'browser');
+  uploadFile: async (
+    file: File,
+    onProgress?: (pct: number) => void,
+    options?: { hash?: string; resume?: { uploadId?: string; completed: Set<number> } },
+  ): Promise<{ ok: boolean; filename?: string; duplicate?: boolean }> => {
+    const CHUNK_THRESHOLD = 4 * 1024 * 1024; // 4MB 초과는 2MB 청크 분할·병렬 업로드 (저속 국제망에서도 60초 프록시 제한 안전 회피)
+    const CHUNK_SIZE = 2 * 1024 * 1024;
+    const CHUNK_CONCURRENCY = 3;
+    const CHUNK_MAX_ATTEMPTS = 4;
+    const XHR_TIMEOUT_MS = 90_000;
 
-      xhr.upload.onprogress = (e) => {
-        if (e.lengthComputable && onProgress) {
-          onProgress(Math.round((e.loaded / e.total) * 100));
-        }
-      };
-      xhr.onload = () => {
-        if (xhr.status >= 200 && xhr.status < 300) {
-          resolve(JSON.parse(xhr.responseText));
-        } else {
-          reject(new Error('Upload failed'));
-        }
-      };
-      xhr.onerror = () => reject(new Error('Upload failed'));
+    const sendXhr = (
+      method: string,
+      url: string,
+      body: FormData | Blob,
+      contentType?: string,
+      onChunkProgress?: (loaded: number, total: number) => void,
+    ): Promise<{ status: number; text: string }> => {
+      const attempt = () => new Promise<{ status: number; text: string }>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open(method, url);
+        xhr.withCredentials = true;
+        xhr.timeout = XHR_TIMEOUT_MS;
+        xhr.setRequestHeader('X-App-Mode', IS_PWA ? 'pwa' : 'browser');
+        if (contentType) xhr.setRequestHeader('Content-Type', contentType);
+        xhr.upload.onprogress = (e) => {
+          if (onChunkProgress) onChunkProgress(e.loaded, e.lengthComputable ? e.total : (body instanceof Blob ? body.size : 0));
+        };
+        xhr.onload = () => resolve({ status: xhr.status, text: xhr.responseText });
+        xhr.onerror = () => reject(Object.assign(new Error('네트워크 오류'), { status: 0 }));
+        xhr.ontimeout = () => reject(Object.assign(new Error('시간 초과'), { status: 408 }));
+        xhr.onabort = () => reject(Object.assign(new Error('업로드 중단됨'), { status: 0 }));
+        xhr.send(body);
+      });
 
+      return attempt().then(async (res) => {
+        if (res.status === 401) {
+          const refreshed = await refreshSession();
+          if (refreshed) return attempt();
+        }
+        return res;
+      });
+    };
+
+    const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+    // 소용량 파일(<= 8MB): 기존 단일 업로드 + 401 자동 갱신 + 90초 타임아웃
+    if (file.size <= CHUNK_THRESHOLD) {
       const formData = new FormData();
       formData.append('file', file);
-      xhr.send(formData);
+      const res = await sendXhr(
+        'POST',
+        `${BASE}/media/upload`,
+        formData,
+        undefined,
+        (loaded, total) => { if (total > 0 && onProgress) onProgress(Math.min(99, Math.round((loaded / total) * 100))); },
+      );
+      if (res.status >= 200 && res.status < 300) return JSON.parse(res.text);
+      const msg = res.status === 401 ? '인증 만료' : `HTTP ${res.status}`;
+      throw Object.assign(new Error(msg), { status: res.status });
+    }
+
+    // 대용량 파일(> 8MB): 4MB 청크 분할 + 3개 병렬 + 청크별 백오프 재시도 + 이어올리기
+    const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+    const resume = options?.resume ?? { completed: new Set<number>() };
+
+    if (!resume.uploadId) {
+      const init = await request<{ ok: boolean; uploadId?: string; duplicate?: boolean }>('/media/upload/init', {
+        method: 'POST',
+        body: JSON.stringify({
+          filename: file.name,
+          mimeType: file.type,
+          size: file.size,
+          totalChunks,
+          chunkSize: CHUNK_SIZE,
+          hash: options?.hash,
+        }),
+      });
+      if (init.duplicate) return { ok: true, duplicate: true };
+      if (!init.uploadId) throw new Error('업로드 초기화 실패');
+      resume.uploadId = init.uploadId;
+      resume.completed.clear();
+    }
+
+    const uploadId = resume.uploadId;
+    const chunkLoaded = new Float64Array(totalChunks);
+    for (const idx of resume.completed) {
+      const start = idx * CHUNK_SIZE;
+      chunkLoaded[idx] = Math.min(CHUNK_SIZE, file.size - start);
+    }
+    const emitProgress = () => {
+      if (!onProgress) return;
+      let sum = 0;
+      for (let i = 0; i < totalChunks; i++) sum += chunkLoaded[i];
+      onProgress(Math.min(99, Math.round((sum / file.size) * 100)));
+    };
+    emitProgress();
+
+    const pendingIndices: number[] = [];
+    for (let i = 0; i < totalChunks; i++) {
+      if (!resume.completed.has(i)) pendingIndices.push(i);
+    }
+
+    let cursor = 0;
+    let firstError: Error | null = null;
+
+    const uploadOneChunk = async (idx: number) => {
+      const start = idx * CHUNK_SIZE;
+      const end = Math.min(file.size, start + CHUNK_SIZE);
+      const blob = file.slice(start, end);
+      const expected = end - start;
+
+      for (let attempt = 0; attempt < CHUNK_MAX_ATTEMPTS; attempt++) {
+        if (firstError) return;
+        try {
+          const res = await sendXhr(
+            'PUT',
+            `${BASE}/media/upload/chunk/${uploadId}/${idx}`,
+            blob,
+            'application/octet-stream',
+            (loaded) => {
+              chunkLoaded[idx] = Math.min(expected, loaded);
+              emitProgress();
+            },
+          );
+          if (res.status >= 200 && res.status < 300) {
+            chunkLoaded[idx] = expected;
+            resume.completed.add(idx);
+            emitProgress();
+            return;
+          }
+          if (res.status === 404) {
+            resume.uploadId = undefined;
+            resume.completed.clear();
+            throw Object.assign(new Error('세션 만료'), { status: 404, fatal: true });
+          }
+          if (res.status === 401 || res.status === 403) {
+            throw Object.assign(new Error('인증 만료'), { status: res.status, fatal: true });
+          }
+          throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
+        } catch (err: any) {
+          chunkLoaded[idx] = 0;
+          emitProgress();
+          if (err?.fatal || attempt === CHUNK_MAX_ATTEMPTS - 1) throw err;
+          await sleep(1000 * Math.pow(2.5, attempt));
+        }
+      }
+    };
+
+    const workers = Array.from({ length: Math.min(CHUNK_CONCURRENCY, pendingIndices.length) }, async () => {
+      while (!firstError) {
+        const nextPos = cursor++;
+        if (nextPos >= pendingIndices.length) return;
+        try {
+          await uploadOneChunk(pendingIndices[nextPos]);
+        } catch (err: any) {
+          if (!firstError) firstError = err instanceof Error ? err : new Error(String(err));
+          return;
+        }
+      }
     });
+    await Promise.all(workers);
+    if (firstError) throw firstError;
+
+    try {
+      const done = await request<{ ok: boolean; filename?: string; duplicate?: boolean }>(`/media/upload/complete/${uploadId}`, {
+        method: 'POST',
+      });
+      resume.uploadId = undefined;
+      resume.completed.clear();
+      return done;
+    } catch (err: any) {
+      if (String(err?.message || '').includes('not found')) {
+        resume.uploadId = undefined;
+        resume.completed.clear();
+      }
+      throw err;
+    }
   },
 
   checkDuplicate: (hash: string) =>

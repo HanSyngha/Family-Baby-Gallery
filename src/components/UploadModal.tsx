@@ -8,7 +8,8 @@ interface Props {
 }
 
 export default function UploadModal({ uploadQueue, onClose }: Props) {
-  const { files, addFiles, activeCount, retryFile } = uploadQueue;
+  const { files, addFiles, activeCount, retryFile, retryAllFailed } = uploadQueue;
+  const failedCount = files.filter(f => f.status === 'error').length;
   const [dragOver, setDragOver] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -66,12 +67,18 @@ export default function UploadModal({ uploadQueue, onClose }: Props) {
           <>
             {activeCount > 0 && (
               <div className={styles.queueInfo}>
-                {uploadQueue.doneCount}/{uploadQueue.totalCount} 완료 · 나머지 큐에서 대기 중
+                {uploadQueue.doneCount}/{uploadQueue.totalCount} 완료 · 병렬 업로드 중
+              </div>
+            )}
+            {failedCount >= 2 && (
+              <div className={styles.queueInfo} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span>{failedCount}개 실패</span>
+                <button className={styles.retryBtn} onClick={retryAllFailed}>실패 모두 재시도</button>
               </div>
             )}
             <div className={styles.fileList}>
               {files.map((f, i) => (
-                <div key={i} className={styles.fileItem}>
+                <div key={f.uid} className={styles.fileItem}>
                   <div className={styles.fileName}>{f.file.name}</div>
                   <div className={styles.fileSize}>{formatSize(f.file.size)}</div>
                   <div className={styles.fileStatus}>
@@ -88,7 +95,7 @@ export default function UploadModal({ uploadQueue, onClose }: Props) {
                     {f.status === 'duplicate' && <span className={styles.duplicate}>중복</span>}
                     {f.status === 'error' && (
                       <span className={styles.errorWrap}>
-                        <span className={styles.error}>실패</span>
+                        <span className={styles.error} title={f.errorMsg}>실패{f.errorMsg ? ` (${f.errorMsg})` : ''}</span>
                         <button className={styles.retryBtn} onClick={() => retryFile(i)}>재시도</button>
                       </span>
                     )}

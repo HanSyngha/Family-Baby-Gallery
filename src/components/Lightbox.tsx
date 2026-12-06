@@ -20,7 +20,7 @@ interface Props {
   onDelete: (id: number) => void;
   onLikeToggle: (id: number, liked: boolean) => void;
   onFavoriteToggle: (id: number, favorited: boolean) => void;
-  onDateChange: (id: number, createdAt: string) => void;
+  onDateChange: (id: number, createdAt: string) => void | Promise<void>;
   initialSlideshow?: boolean;
   hasMore?: boolean;
   onLoadMore?: () => void;
@@ -108,6 +108,7 @@ export default function Lightbox({ items, index, user, onClose, onNavigate, onDe
   const mediaSectionRef = useRef<HTMLDivElement>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [editingDate, setEditingDate] = useState(false);
+  const [savingDate, setSavingDate] = useState(false);
   const [dateValue, setDateValue] = useState('');
   const [slideshow, setSlideshow] = useState(!!initialSlideshow);
   const [events, setEvents] = useState<{ startDate: string; endDate: string; title: string; color: string }[]>([]);
@@ -233,20 +234,25 @@ export default function Lightbox({ items, index, user, onClose, onNavigate, onDe
 
   const canEdit = item.uploaderId === user.id || user.role === 'master';
 
+  useEffect(() => { setEditingDate(false); }, [item.id]);
+
   const handleDateEdit = useCallback(() => {
     setDateValue(item.createdAt.slice(0, 16).replace(' ', 'T'));
     setEditingDate(true);
   }, [item.createdAt]);
 
   const handleDateSave = useCallback(async () => {
-    if (!dateValue) return;
+    if (!dateValue || savingDate) return;
     const newDate = dateValue.replace('T', ' ');
+    setSavingDate(true);
     try {
       const result = await api.updateMediaDate(item.id, newDate);
-      onDateChange(item.id, result.createdAt);
-    } catch {}
-    setEditingDate(false);
-  }, [item.id, dateValue, onDateChange]);
+      await onDateChange(item.id, result.createdAt);
+      setEditingDate(false);
+    } catch {} finally {
+      setSavingDate(false);
+    }
+  }, [item.id, dateValue, savingDate, onDateChange]);
 
   return (
     <div className={styles.overlay}>
@@ -314,10 +320,10 @@ export default function Lightbox({ items, index, user, onClose, onNavigate, onDe
                     onChange={e => setDateValue(e.target.value)}
                     className={styles.dateInput}
                   />
-                  <button onClick={handleDateSave} className={styles.dateSaveBtn}>
+                  <button onClick={handleDateSave} disabled={savingDate} className={styles.dateSaveBtn}>
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M20 6L9 17l-5-5" /></svg>
                   </button>
-                  <button onClick={() => setEditingDate(false)} className={styles.dateCancelBtn}>
+                  <button onClick={() => setEditingDate(false)} disabled={savingDate} className={styles.dateCancelBtn}>
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 6L6 18M6 6l12 12" /></svg>
                   </button>
                 </div>

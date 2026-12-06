@@ -2,109 +2,219 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 import { api } from '../api';
 
 export interface UploadFile {
+  uid: number;
   file: File;
   progress: number;
   status: 'pending' | 'hashing' | 'uploading' | 'done' | 'duplicate' | 'error';
   retryCount: number;
+  errorMsg?: string;
 }
+
+const CHUNK_THRESHOLD = 4 * 1024 * 1024; // 4MB 초과 대용량은 내부 3병렬 2MB 청크로 단독 실행
+const SMALL_CONCURRENCY = 3;             // 4MB 이하 사진은 최대 3장 동시 업로드
+const MAX_RETRIES = 3;
+const RETRY_DELAYS_MS = [1500, 4000, 8000];
 
 export function useUploadQueue(onUploaded: () => void) {
   const [files, setFiles] = useState<UploadFile[]>([]);
-  const uploadingRef = useRef(false);
-  // 큐 전진 트리거. 파일 추가/직전 작업 완료 시 올린다.
+  const filesRef = useRef<UploadFile[]>([]);
+  filesRef.current = files;
+
+  const nextUidRef = useRef(1);
+  const inFlightRef = useRef<Set<number>>(new Set());
+  const activeSmallRef = useRef(0);
+  const activeLargeRef = useRef(0);
+  const resumeMapRef = useRef<Map<number, { uploadId?: string; completed: Set<number> }>>(new Map());
+  const retryTimersRef = useRef<Set<number>>(new Set());
+  const onUploadedRef = useRef(onUploaded);
+  onUploadedRef.current = onUploaded;
+
   const [nudge, setNudge] = useState(0);
+
+  const patchByUid = useCallback((uid: number, updater: (f: UploadFile) => UploadFile) => {
+    setFiles(prev => prev.map(f => (f.uid === uid ? updater(f) : f)));
+  }, []);
 
   const addFiles = useCallback((newFiles: FileList | File[]) => {
     const mediaExts = /\.(jpe?g|png|gif|webp|heic|heif|bmp|tiff?|mp4|mov|avi|mkv|webm|3gp|m4v)$/i;
     const items = Array.from(newFiles)
       .filter(f => f.type.startsWith('image/') || f.type.startsWith('video/') || mediaExts.test(f.name))
-      .map(file => ({ file, progress: 0, status: 'pending' as const, retryCount: 0 }));
+      .map(file => ({
+        uid: nextUidRef.current++,
+        file,
+        progress: 0,
+        status: 'pending' as const,
+        retryCount: 0,
+      }));
     if (items.length === 0) return;
     setFiles(prev => [...prev, ...items]);
     setNudge(n => n + 1);
   }, []);
 
-  // 순차 처리: 해시 계산 → 중복 체크 → 업로드
-  // nudge가 바뀔 때마다 큐를 한 칸 전진시킨다. uploadingRef를 해제한 "후"에
-  // nudge를 올리므로(아래 finally), ref가 살아있는 채로 effect가 재실행되어
-  // 다음 파일이 '대기'에서 멈추는 레이스가 생기지 않는다.
-  useEffect(() => {
-    if (uploadingRef.current) return;
-    const pendingIdx = files.findIndex(f => f.status === 'pending');
-    if (pendingIdx === -1) return;
+  const runItem = useCallback((item: UploadFile) => {
+    const { uid, file } = item;
+    const isLarge = file.size > CHUNK_THRESHOLD;
+    inFlightRef.current.add(uid);
+    if (isLarge) activeLargeRef.current++;
+    else activeSmallRef.current++;
 
-    uploadingRef.current = true;
-    const fileToUpload = files[pendingIdx].file;
+    patchByUid(uid, f => ({ ...f, status: 'hashing', errorMsg: undefined }));
 
-    // 1. 해시 계산 중 표시
-    setFiles(prev => prev.map((f, i) => i === pendingIdx ? { ...f, status: 'hashing' } : f));
+    let resume = resumeMapRef.current.get(uid);
+    if (!resume) {
+      resume = { completed: new Set<number>() };
+      resumeMapRef.current.set(uid, resume);
+    }
 
-    api.hashFile(fileToUpload)
+    api.hashFile(file)
       .then(async (hash) => {
-        // 2. 서버에 중복 확인
+        // 1. 서버 중복 확인
         const check = await api.checkDuplicate(hash);
         if (check.duplicate) {
-          setFiles(prev => prev.map((f, i) => i === pendingIdx ? { ...f, status: 'duplicate', progress: 100 } : f));
+          resumeMapRef.current.delete(uid);
+          patchByUid(uid, f => ({ ...f, status: 'duplicate', progress: 100 }));
           return;
         }
 
-        // 3. 중복 아니면 업로드
-        setFiles(prev => prev.map((f, i) => i === pendingIdx ? { ...f, status: 'uploading' } : f));
+        // 2. 중복 아니면 업로드 (8MB 초과 시 4MB 청크 3병렬 + 이어올리기)
+        patchByUid(uid, f => ({ ...f, status: 'uploading' }));
 
-        const res = await api.uploadFile(fileToUpload, (pct) => {
-          setFiles(prev => prev.map((f, i) => i === pendingIdx ? { ...f, progress: pct } : f));
-        });
+        const res = await api.uploadFile(
+          file,
+          (pct) => { patchByUid(uid, f => (f.progress === pct ? f : { ...f, progress: pct })); },
+          { hash, resume },
+        );
 
+        resumeMapRef.current.delete(uid);
         if (res.duplicate) {
-          setFiles(prev => prev.map((f, i) => i === pendingIdx ? { ...f, status: 'duplicate', progress: 100 } : f));
+          patchByUid(uid, f => ({ ...f, status: 'duplicate', progress: 100 }));
         } else {
-          setFiles(prev => prev.map((f, i) => i === pendingIdx ? { ...f, status: 'done', progress: 100 } : f));
-          onUploaded();
+          patchByUid(uid, f => ({ ...f, status: 'done', progress: 100 }));
+          onUploadedRef.current();
         }
       })
-      .catch(() => {
-        setFiles(prev => prev.map((f, i) => {
-          if (i !== pendingIdx) return f;
-          // 자동 재시도 2회
-          if (f.retryCount < 2) {
-            return { ...f, status: 'pending', progress: 0, retryCount: f.retryCount + 1 };
-          }
-          return { ...f, status: 'error' };
-        }));
+      .catch((err: any) => {
+        const msg = err instanceof Error ? err.message : '업로드 실패';
+        const cur = filesRef.current.find(f => f.uid === uid);
+        const retries = cur?.retryCount ?? item.retryCount;
+
+        if (retries < MAX_RETRIES) {
+          const delay = RETRY_DELAYS_MS[retries] ?? 8000;
+          const timer = window.setTimeout(() => {
+            retryTimersRef.current.delete(timer);
+            patchByUid(uid, f => ({
+              ...f,
+              status: 'pending',
+              progress: isLarge ? f.progress : 0,
+              retryCount: f.retryCount + 1,
+              errorMsg: undefined,
+            }));
+            setNudge(n => n + 1);
+          }, delay);
+          retryTimersRef.current.add(timer);
+        } else {
+          patchByUid(uid, f => ({ ...f, status: 'error', errorMsg: msg }));
+        }
       })
       .finally(() => {
-        uploadingRef.current = false;
+        inFlightRef.current.delete(uid);
+        if (isLarge) activeLargeRef.current = Math.max(0, activeLargeRef.current - 1);
+        else activeSmallRef.current = Math.max(0, activeSmallRef.current - 1);
         setNudge(n => n + 1);
       });
-  }, [nudge]);
+  }, [patchByUid]);
 
-  // beforeunload
+  // 병렬 스케줄러: 소용량(<=8MB) 최대 3장 동시, 대용량(>8MB)은 3청크 병렬로 단독 실행
   useEffect(() => {
-    const hasActive = files.some(f => f.status === 'uploading' || f.status === 'pending' || f.status === 'hashing');
-    if (!hasActive) return;
+    if (activeLargeRef.current > 0) return;
+
+    const pending = files.filter(f => f.status === 'pending' && !inFlightRef.current.has(f.uid));
+    if (pending.length === 0) return;
+
+    const smallPending = pending.filter(f => f.file.size <= CHUNK_THRESHOLD);
+    if (smallPending.length > 0) {
+      const slots = Math.max(0, SMALL_CONCURRENCY - activeSmallRef.current);
+      for (const item of smallPending.slice(0, slots)) {
+        runItem(item);
+      }
+      return;
+    }
+
+    if (activeSmallRef.current === 0) {
+      const nextLarge = pending.find(f => f.file.size > CHUNK_THRESHOLD);
+      if (nextLarge) runItem(nextLarge);
+    }
+  }, [files, nudge, runItem]);
+
+  useEffect(() => {
+    const timers = retryTimersRef.current;
+    return () => { timers.forEach(t => clearTimeout(t)); timers.clear(); };
+  }, []);
+
+  const activeCount = files.filter(f => f.status === 'uploading' || f.status === 'pending' || f.status === 'hashing').length;
+
+  // beforeunload 경고
+  useEffect(() => {
+    if (activeCount === 0) return;
     const handler = (e: BeforeUnloadEvent) => { e.preventDefault(); };
     window.addEventListener('beforeunload', handler);
     return () => window.removeEventListener('beforeunload', handler);
-  }, [files]);
+  }, [activeCount]);
+
+  // 모바일 화면 꺼짐으로 XHR 소켓이 끊기는 것을 방지 (Screen Wake Lock)
+  useEffect(() => {
+    if (activeCount === 0) return;
+    const wl = (navigator as any).wakeLock;
+    if (!wl?.request) return;
+    let sentinel: any = null;
+    let cancelled = false;
+    const acquire = async () => {
+      if (cancelled || document.visibilityState !== 'visible') return;
+      try { sentinel = await wl.request('screen'); } catch {}
+    };
+    acquire();
+    const onVis = () => { if (document.visibilityState === 'visible') acquire(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVis);
+      try { sentinel?.release?.(); } catch {}
+    };
+  }, [activeCount > 0]);
 
   const retryFile = useCallback((index: number) => {
     setFiles(prev => prev.map((f, i) =>
       i === index && f.status === 'error'
-        ? { ...f, status: 'pending' as const, progress: 0, retryCount: 0 }
+        ? { ...f, status: 'pending' as const, progress: f.file.size > CHUNK_THRESHOLD ? f.progress : 0, retryCount: 0, errorMsg: undefined }
+        : f
+    ));
+    setNudge(n => n + 1);
+  }, []);
+
+  const retryAllFailed = useCallback(() => {
+    setFiles(prev => prev.map(f =>
+      f.status === 'error'
+        ? { ...f, status: 'pending' as const, progress: f.file.size > CHUNK_THRESHOLD ? f.progress : 0, retryCount: 0, errorMsg: undefined }
         : f
     ));
     setNudge(n => n + 1);
   }, []);
 
   const clearDone = useCallback(() => {
-    setFiles(prev => prev.filter(f => f.status !== 'done' && f.status !== 'error' && f.status !== 'duplicate'));
+    setFiles(prev => {
+      for (const f of prev) {
+        if (f.status === 'done' || f.status === 'error' || f.status === 'duplicate') {
+          resumeMapRef.current.delete(f.uid);
+        }
+      }
+      return prev.filter(f => f.status !== 'done' && f.status !== 'error' && f.status !== 'duplicate');
+    });
   }, []);
 
   const doneCount = files.filter(f => f.status === 'done').length;
   const dupCount = files.filter(f => f.status === 'duplicate').length;
   const totalCount = files.length;
-  const activeCount = files.filter(f => f.status === 'uploading' || f.status === 'pending' || f.status === 'hashing').length;
   const currentFile = files.find(f => f.status === 'uploading');
 
-  return { files, addFiles, clearDone, retryFile, doneCount, dupCount, totalCount, activeCount, currentFile };
+  return { files, addFiles, clearDone, retryFile, retryAllFailed, doneCount, dupCount, totalCount, activeCount, currentFile };
 }

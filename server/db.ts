@@ -222,7 +222,7 @@ if (FAMILY_DATA_DIR) {
   if (fs.existsSync(familyDbPath)) {
     familyDb = new Database(familyDbPath);
     familyDb.pragma('journal_mode = WAL');
-    familyDb.pragma('busy_timeout = 5000');
+    familyDb.pragma('busy_timeout = 10000');
     console.log('[DB] Connected to peanut-family.db (땅콩페밀리)');
   }
 }

@@ -10,6 +10,52 @@ import { v4 as uuidv4 } from 'uuid';
 import { ensureDerivative, parseDerivativeWidth } from '../derivatives.js';
 
 const DATA_DIR = path.resolve('data');
+const CHUNKS_DIR = path.join(DATA_DIR, 'chunks');
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_UPLOAD_SIZE = 10 * 1024 * 1024 * 1024; // 10GB
+const IMAGE_EXT_RE = /\.(jpe?g|png|gif|webp|heic|heif|bmp|tiff?)$/i;
+const VIDEO_EXT_RE = /\.(mp4|mov|avi|mkv|webm|3gp|m4v)$/i;
+
+function resolveMediaType(mimeType: string | undefined, originalName: string): { type: 'image' | 'video'; mimeType: string } | null {
+  if (mimeType?.startsWith('image/')) return { type: 'image', mimeType };
+  if (mimeType?.startsWith('video/')) return { type: 'video', mimeType };
+  if (IMAGE_EXT_RE.test(originalName)) return { type: 'image', mimeType: 'image/jpeg' };
+  if (VIDEO_EXT_RE.test(originalName)) return { type: 'video', mimeType: 'video/mp4' };
+  return null;
+}
+
+function cleanupStaleChunks() {
+  try {
+    if (!fs.existsSync(CHUNKS_DIR)) return;
+    const cutoff = Date.now() - 2 * 60 * 60 * 1000;
+    for (const entry of fs.readdirSync(CHUNKS_DIR)) {
+      const dir = path.join(CHUNKS_DIR, entry);
+      try {
+        if (fs.statSync(dir).mtimeMs < cutoff) fs.rmSync(dir, { recursive: true, force: true });
+      } catch {}
+    }
+  } catch {}
+}
+
+async function assembleChunks(chunkDir: string, totalChunks: number, destPath: string): Promise<void> {
+  const out = fs.createWriteStream(destPath);
+  const fail = new Promise<never>((_, reject) => out.once('error', reject));
+  try {
+    for (let i = 0; i < totalChunks; i++) {
+      const chunkPath = path.join(chunkDir, `chunk-${i}`);
+      for await (const buf of fs.createReadStream(chunkPath, { highWaterMark: 256 * 1024 })) {
+        if (!out.write(buf)) {
+          await Promise.race([new Promise<void>(r => out.once('drain', r)), fail]);
+        }
+      }
+    }
+    await Promise.race([new Promise<void>(r => out.end(r)), fail]);
+  } catch (err) {
+    out.destroy();
+    try { if (fs.existsSync(destPath)) fs.unlinkSync(destPath); } catch {}
+    throw err;
+  }
+}
 
 function resolveDataDir(source: string | null): string {
   return source === 'family'
@@ -206,8 +252,15 @@ export function registerMediaRoutes(app: FastifyInstance) {
 
     app.log.info({ originalName: data.filename, mimeType, type }, 'Upload started');
 
-    // 파일 저장 (pipeline으로 안전하게 스트림 처리)
-    await pipeline(data.file, fs.createWriteStream(filePath));
+    // 파일 저장 (pipeline으로 안전하게 스트림 처리, 끊김 시 partial 즉시 정리)
+    try {
+      await pipeline(data.file, fs.createWriteStream(filePath));
+    } catch (err) {
+      try { if (fs.existsSync(filePath)) fs.unlinkSync(filePath); } catch {}
+      app.log.warn({ originalName: data.filename, filename, err: String(err) }, 'Upload stream failed → partial 삭제');
+      if (!reply.sent) reply.code(499).send({ error: 'Upload interrupted' });
+      return;
+    }
 
     const stat = fs.statSync(filePath);
     app.log.info({ originalName: data.filename, size: stat.size, filename }, 'File saved');
@@ -234,13 +287,193 @@ export function registerMediaRoutes(app: FastifyInstance) {
     return { ok: true, filename };
   });
 
+  // ===== 청크 분할 업로드 (국제망/대용량 영상 타임아웃·중단 복구용) =====
+  cleanupStaleChunks();
+  const chunkCleanupTimer = setInterval(cleanupStaleChunks, 30 * 60 * 1000);
+  chunkCleanupTimer.unref?.();
+
+  app.post('/api/media/upload/init', { preHandler: authenticate }, async (request, reply) => {
+    if (process.env.UPLOAD_ENABLED === 'false') {
+      return reply.code(403).send({ error: '이 앱에서는 업로드가 비활성화되어 있습니다' });
+    }
+    const body = request.body as {
+      filename?: string;
+      mimeType?: string;
+      size?: number;
+      totalChunks?: number;
+      chunkSize?: number;
+      hash?: string;
+    };
+    const originalName = body.filename || '';
+    const resolved = resolveMediaType(body.mimeType, originalName);
+    if (!originalName || !resolved) return reply.code(400).send({ error: 'Unsupported file type' });
+
+    const size = Number(body.size);
+    const totalChunks = Number(body.totalChunks);
+    const chunkSize = Number(body.chunkSize);
+    if (!Number.isFinite(size) || size <= 0 || size > MAX_UPLOAD_SIZE) {
+      return reply.code(400).send({ error: 'Invalid file size' });
+    }
+    if (!Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 6000) {
+      return reply.code(400).send({ error: 'Invalid totalChunks' });
+    }
+    if (!Number.isInteger(chunkSize) || chunkSize < 512 * 1024 || chunkSize > 16 * 1024 * 1024) {
+      return reply.code(400).send({ error: 'Invalid chunkSize' });
+    }
+    if (Math.ceil(size / chunkSize) !== totalChunks) {
+      return reply.code(400).send({ error: 'Chunk geometry mismatch' });
+    }
+
+    if (body.hash) {
+      const existing = db.prepare('SELECT id FROM media WHERE hash = ?').get(body.hash) as any;
+      if (existing || hasPendingHash(body.hash)) {
+        return { ok: true, duplicate: true, existingId: existing?.id ?? null };
+      }
+    }
+
+    const uploaderId = (request as any).user.userId;
+    const uploadId = uuidv4();
+    const chunkDir = path.join(CHUNKS_DIR, uploadId);
+    fs.mkdirSync(chunkDir, { recursive: true });
+    fs.writeFileSync(path.join(chunkDir, 'meta.json'), JSON.stringify({
+      uploadId,
+      uploaderId,
+      originalName,
+      mimeType: resolved.mimeType,
+      type: resolved.type,
+      size,
+      totalChunks,
+      chunkSize,
+      createdAt: Date.now(),
+    }));
+
+    app.log.info({ uploadId, originalName, size, totalChunks, type: resolved.type }, 'Chunked upload initialized');
+    return { ok: true, uploadId };
+  });
+
+  app.put('/api/media/upload/chunk/:uploadId/:index', { preHandler: authenticate }, async (request, reply) => {
+    if (process.env.UPLOAD_ENABLED === 'false') {
+      return reply.code(403).send({ error: '이 앱에서는 업로드가 비활성화되어 있습니다' });
+    }
+    const { uploadId, index } = request.params as { uploadId: string; index: string };
+    if (!UUID_RE.test(uploadId)) return reply.code(400).send({ error: 'Invalid uploadId' });
+    const chunkIndex = Number(index);
+    const chunkDir = path.join(CHUNKS_DIR, uploadId);
+    const metaPath = path.join(chunkDir, 'meta.json');
+    if (!fs.existsSync(metaPath)) return reply.code(404).send({ error: 'Upload session not found' });
+
+    const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+    const { userId } = (request as any).user;
+    if (meta.uploaderId !== userId) return reply.code(403).send({ error: 'Forbidden' });
+    if (!Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex >= meta.totalChunks) {
+      return reply.code(400).send({ error: 'Invalid chunk index' });
+    }
+
+    const expectedBytes = chunkIndex < meta.totalChunks - 1
+      ? meta.chunkSize
+      : meta.size - meta.chunkSize * (meta.totalChunks - 1);
+
+    const tmpPath = path.join(chunkDir, `chunk-${chunkIndex}.part-${Date.now()}`);
+    const finalPath = path.join(chunkDir, `chunk-${chunkIndex}`);
+
+    try {
+      const body = request.body as NodeJS.ReadableStream | Buffer;
+      if (Buffer.isBuffer(body)) {
+        fs.writeFileSync(tmpPath, body);
+      } else {
+        await pipeline(body, fs.createWriteStream(tmpPath));
+      }
+      const stat = fs.statSync(tmpPath);
+      if (stat.size !== expectedBytes) {
+        fs.unlinkSync(tmpPath);
+        return reply.code(400).send({ error: `Chunk size mismatch (${stat.size} != ${expectedBytes})` });
+      }
+      fs.renameSync(tmpPath, finalPath);
+      const nowSec = Date.now() / 1000;
+      try { fs.utimesSync(chunkDir, nowSec, nowSec); } catch {}
+      return { ok: true, index: chunkIndex, bytes: stat.size };
+    } catch (err) {
+      try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch {}
+      app.log.warn({ uploadId, chunkIndex, err: String(err) }, 'Chunk write failed');
+      if (!reply.sent) reply.code(499).send({ error: 'Chunk upload interrupted' });
+    }
+  });
+
+  app.post('/api/media/upload/complete/:uploadId', { preHandler: authenticate }, async (request, reply) => {
+    if (process.env.UPLOAD_ENABLED === 'false') {
+      return reply.code(403).send({ error: '이 앱에서는 업로드가 비활성화되어 있습니다' });
+    }
+    const { uploadId } = request.params as { uploadId: string };
+    if (!UUID_RE.test(uploadId)) return reply.code(400).send({ error: 'Invalid uploadId' });
+    const chunkDir = path.join(CHUNKS_DIR, uploadId);
+    const metaPath = path.join(chunkDir, 'meta.json');
+    if (!fs.existsSync(metaPath)) return reply.code(404).send({ error: 'Upload session not found' });
+
+    const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+    const { userId } = (request as any).user;
+    if (meta.uploaderId !== userId) return reply.code(403).send({ error: 'Forbidden' });
+
+    const missing: number[] = [];
+    for (let i = 0; i < meta.totalChunks; i++) {
+      if (!fs.existsSync(path.join(chunkDir, `chunk-${i}`))) missing.push(i);
+    }
+    if (missing.length > 0) {
+      return reply.code(400).send({ error: 'Missing chunks', missing });
+    }
+
+    const ext = path.extname(meta.originalName) || (meta.type === 'video' ? '.mp4' : '.jpg');
+    const filename = uuidv4() + ext;
+    const filePath = path.join(DATA_DIR, 'originals', filename);
+
+    try {
+      await assembleChunks(chunkDir, meta.totalChunks, filePath);
+    } catch (err) {
+      app.log.error({ uploadId, err: String(err) }, 'Chunk assembly failed');
+      return reply.code(500).send({ error: 'Assembly failed' });
+    } finally {
+      try { fs.rmSync(chunkDir, { recursive: true, force: true }); } catch {}
+    }
+
+    const stat = fs.statSync(filePath);
+    if (stat.size !== meta.size) {
+      try { fs.unlinkSync(filePath); } catch {}
+      return reply.code(400).send({ error: 'Assembled file size mismatch' });
+    }
+
+    const fileHash = await computeQuickHash(filePath, stat.size);
+    const existing = db.prepare('SELECT id FROM media WHERE hash = ?').get(fileHash) as any;
+    if (existing) {
+      fs.unlinkSync(filePath);
+      app.log.info({ originalName: meta.originalName, existingId: existing.id }, 'Chunked upload duplicate skipped');
+      return { ok: true, duplicate: true, existingId: existing.id };
+    }
+
+    if (!enqueue({
+      filename,
+      originalName: meta.originalName,
+      mimeType: meta.mimeType,
+      type: meta.type,
+      size: stat.size,
+      uploaderId: meta.uploaderId,
+      hash: fileHash,
+    })) {
+      fs.unlinkSync(filePath);
+      app.log.info({ originalName: meta.originalName }, 'Chunked upload pending duplicate skipped');
+      return { ok: true, duplicate: true, existingId: null };
+    }
+
+    app.log.info({ uploadId, originalName: meta.originalName, size: stat.size, filename }, 'Chunked upload completed & enqueued');
+    return { ok: true, filename };
+  });
+
   // 날짜 수정
   app.patch('/api/media/:id', { preHandler: authenticate }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const { userId, role } = (request as any).user;
     const { createdAt } = request.body as { createdAt: string };
+    const mediaId = parseInt(id);
 
-    const media = db.prepare('SELECT uploaderId FROM media WHERE id = ?').get(parseInt(id)) as any;
+    const media = db.prepare('SELECT uploaderId, hash, filename FROM media WHERE id = ?').get(mediaId) as { uploaderId: number; hash: string | null; filename: string } | undefined;
     if (!media) return reply.code(404).send({ error: 'Not found' });
     if (media.uploaderId !== userId && role !== 'master') {
       return reply.code(403).send({ error: 'Forbidden' });
@@ -252,7 +485,25 @@ export function registerMediaRoutes(app: FastifyInstance) {
     }
 
     const fullDate = createdAt.length === 16 ? createdAt + ':00' : createdAt;
-    db.prepare('UPDATE media SET createdAt = ? WHERE id = ?').run(fullDate, parseInt(id));
+    if (media.hash) {
+      db.prepare('UPDATE media SET createdAt = ? WHERE id = ? OR hash = ? OR filename = ?').run(fullDate, mediaId, media.hash, media.filename);
+    } else {
+      db.prepare('UPDATE media SET createdAt = ? WHERE id = ? OR filename = ?').run(fullDate, mediaId, media.filename);
+    }
+
+    // 같은 원본(hash/filename)을 땅콩페밀리 DB에도 동기화
+    // (Peanut World는 peanut-family.db를 직접 읽으므로 3개 앱 모두 자동 반영됨)
+    if (familyDb) {
+      try {
+        const synced = media.hash
+          ? familyDb.prepare('UPDATE media SET createdAt = ?, takenAt = ? WHERE hash = ? OR filename = ?').run(fullDate, fullDate, media.hash, media.filename)
+          : familyDb.prepare('UPDATE media SET createdAt = ?, takenAt = ? WHERE filename = ?').run(fullDate, fullDate, media.filename);
+        app.log.info({ mediaId, createdAt: fullDate, syncedRows: synced.changes }, 'Synced media date to peanut-family.db');
+      } catch (err) {
+        app.log.error({ err, mediaId }, 'Failed to sync media date to peanut-family.db');
+      }
+    }
+
     return { ok: true, createdAt: fullDate };
   });
 
