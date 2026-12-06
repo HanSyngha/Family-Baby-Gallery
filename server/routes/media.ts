@@ -63,6 +63,50 @@ function resolveDataDir(source: string | null): string {
     : DATA_DIR;
 }
 
+// 땅콩페밀리에 이미 있는 원본이면 파일을 새로 저장하지 않고, 그 원본을 가리키는 행(source='family')만 만든다.
+// 원본은 하나, 공유 범위만 넓힌다 — 가족 앱 copy-to-peanut과 같은 방식.
+// 땅콩땅콩은 공유 사다리에서 땅땅&콩콩보다 넓으므로, 가족 앱 개인공간에만 있던 사진이면 공유로 함께 올린다.
+//
+// 결과: 'shared'(행을 만들었다) / 'upload'(파일을 받아 확인해야 한다) / null(가족 앱에 이 원본이 없다).
+// verified = 서버가 받은 바이트로 직접 계산한 해시인가. 클라이언트가 보낸 해시만으로는 가족 앱에서 이미 공유된
+// 사진과 올리는 사람 본인의 개인 사진만 다룬다. 다른 사람 개인공간 사진은 파일을 받아 해시가 맞을 때만
+// 공유한다(해시값만 알면 남의 개인 사진을 꺼낼 수 있는 경로를 막는다).
+function shareFromFamily(hash: string, userId: number, verified: boolean): { result: 'shared' | 'upload'; id: number } | null {
+  if (!familyDb || process.env.UPLOAD_ENABLED === 'false') return null;
+  try {
+    const me = db.prepare('SELECT provider, providerId FROM users WHERE id = ?').get(userId) as { provider: string; providerId: string } | undefined;
+    const famUser = me
+      ? familyDb.prepare('SELECT id FROM users WHERE provider = ? AND providerId = ?').get(me.provider, me.providerId) as { id: number } | undefined
+      : undefined;
+    const famUserId = famUser?.id ?? -1;
+    // 파일이 가족 앱 볼륨에 있는 행만 (source='peanut'은 원래 이 앱 파일)
+    const fam = familyDb.prepare(`
+      SELECT id, filename, originalName, mimeType, type, size, width, height, duration, createdAt, visibility, ownerId
+      FROM media WHERE hash = ? AND (source IS NULL OR source = 'local')
+      ORDER BY CASE WHEN visibility = 'shared' THEN 0 WHEN ownerId = ? THEN 1 ELSE 2 END, id
+      LIMIT 1
+    `).get(hash, famUserId) as any;
+    if (!fam) return null;
+    if (!fs.existsSync(path.join(resolveDataDir('family'), 'originals', fam.filename))) return null;
+
+    if (fam.visibility === 'private') {
+      if (fam.ownerId !== famUserId && !verified) return { result: 'upload', id: fam.id };
+      familyDb.prepare("UPDATE media SET visibility = 'shared', ownerId = NULL WHERE id = ? AND visibility = 'private'").run(fam.id);
+    }
+
+    const nowKst = new Date(Date.now() + 9 * 3600000).toISOString().replace('T', ' ').slice(0, 19);
+    const r = db.prepare(`
+      INSERT INTO media (uploaderId, filename, originalName, mimeType, type, size, width, height, duration, hash, createdAt, uploadedAt, source)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'family')
+    `).run(userId, fam.filename, fam.originalName, fam.mimeType, fam.type, fam.size, fam.width, fam.height, fam.duration, hash, fam.createdAt, nowKst);
+    console.log(`[Upload] 가족 앱 원본 공유: family id=${fam.id} (${fam.visibility}) → id=${r.lastInsertRowid} (by user ${userId}, verified=${verified})`);
+    return { result: 'shared', id: Number(r.lastInsertRowid) };
+  } catch (err) {
+    console.error('[Upload] 가족 앱 원본 공유 실패 — 일반 업로드로 진행:', err);
+    return null;
+  }
+}
+
 function parseVideoCursor(cursor?: string): { createdAt: string; id: number | null } | null {
   if (!cursor) return null;
   const [createdAt, id] = cursor.split('|');
@@ -225,7 +269,11 @@ export function registerMediaRoutes(app: FastifyInstance) {
     const { hash } = request.body as { hash: string };
     if (!hash) return { duplicate: false };
     const existing = db.prepare('SELECT id FROM media WHERE hash = ?').get(hash) as any;
-    return { duplicate: !!existing || hasPendingHash(hash), existingId: existing?.id ?? null };
+    if (existing || hasPendingHash(hash)) return { duplicate: true, existingId: existing?.id ?? null };
+    // 땅콩페밀리에 이미 있는 원본이면 파일을 다시 받지 않고 여기에 공유로 건다.
+    const r = shareFromFamily(hash, (request as any).user.userId, false);
+    if (r?.result === 'shared') return { duplicate: true, shared: true, existingId: r.id };
+    return { duplicate: false, existingId: null };
   });
 
   // 처리 큐 상태
@@ -277,6 +325,12 @@ export function registerMediaRoutes(app: FastifyInstance) {
     }
 
     const uploaderId = (request as any).user.userId;
+    const fromFamily = shareFromFamily(fileHash, uploaderId, true);
+    if (fromFamily?.result === 'shared') {
+      fs.unlinkSync(filePath);
+      app.log.info({ originalName: data.filename, id: fromFamily.id }, 'Family original shared instead of stored');
+      return { ok: true, duplicate: true, shared: true, existingId: fromFamily.id };
+    }
     if (!enqueue({ filename, originalName: data.filename, mimeType, type, size: stat.size, uploaderId, hash: fileHash })) {
       fs.unlinkSync(filePath);
       app.log.info({ originalName: data.filename }, 'Pending duplicate skipped');
@@ -329,6 +383,9 @@ export function registerMediaRoutes(app: FastifyInstance) {
       if (existing || hasPendingHash(body.hash)) {
         return { ok: true, duplicate: true, existingId: existing?.id ?? null };
       }
+      // 땅콩페밀리에 이미 있는 원본이면 파일을 받지 않고 공유로 건다('upload'면 받아서 complete에서 확인).
+      const r = shareFromFamily(body.hash, (request as any).user.userId, false);
+      if (r?.result === 'shared') return { ok: true, duplicate: true, shared: true, existingId: r.id };
     }
 
     const uploaderId = (request as any).user.userId;
@@ -446,6 +503,13 @@ export function registerMediaRoutes(app: FastifyInstance) {
       fs.unlinkSync(filePath);
       app.log.info({ originalName: meta.originalName, existingId: existing.id }, 'Chunked upload duplicate skipped');
       return { ok: true, duplicate: true, existingId: existing.id };
+    }
+
+    const fromFamily = shareFromFamily(fileHash, meta.uploaderId, true);
+    if (fromFamily?.result === 'shared') {
+      fs.unlinkSync(filePath);
+      app.log.info({ originalName: meta.originalName, id: fromFamily.id }, 'Chunked upload: family original shared instead of stored');
+      return { ok: true, duplicate: true, shared: true, existingId: fromFamily.id };
     }
 
     if (!enqueue({

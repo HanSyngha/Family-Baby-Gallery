@@ -143,7 +143,7 @@ export const api = {
     file: File,
     onProgress?: (pct: number) => void,
     options?: { hash?: string; resume?: { uploadId?: string; completed: Set<number> } },
-  ): Promise<{ ok: boolean; filename?: string; duplicate?: boolean }> => {
+  ): Promise<{ ok: boolean; filename?: string; duplicate?: boolean; shared?: boolean }> => {
     const CHUNK_THRESHOLD = 4 * 1024 * 1024; // 4MB 초과는 2MB 청크 분할·병렬 업로드 (저속 국제망에서도 60초 프록시 제한 안전 회피)
     const CHUNK_SIZE = 2 * 1024 * 1024;
     const CHUNK_CONCURRENCY = 3;
@@ -206,7 +206,7 @@ export const api = {
     const resume = options?.resume ?? { completed: new Set<number>() };
 
     if (!resume.uploadId) {
-      const init = await request<{ ok: boolean; uploadId?: string; duplicate?: boolean }>('/media/upload/init', {
+      const init = await request<{ ok: boolean; uploadId?: string; duplicate?: boolean; shared?: boolean }>('/media/upload/init', {
         method: 'POST',
         body: JSON.stringify({
           filename: file.name,
@@ -217,7 +217,7 @@ export const api = {
           hash: options?.hash,
         }),
       });
-      if (init.duplicate) return { ok: true, duplicate: true };
+      if (init.duplicate) return { ok: true, duplicate: true, shared: init.shared };
       if (!init.uploadId) throw new Error('업로드 초기화 실패');
       resume.uploadId = init.uploadId;
       resume.completed.clear();
@@ -304,7 +304,7 @@ export const api = {
     if (firstError) throw firstError;
 
     try {
-      const done = await request<{ ok: boolean; filename?: string; duplicate?: boolean }>(`/media/upload/complete/${uploadId}`, {
+      const done = await request<{ ok: boolean; filename?: string; duplicate?: boolean; shared?: boolean }>(`/media/upload/complete/${uploadId}`, {
         method: 'POST',
       });
       resume.uploadId = undefined;
@@ -320,7 +320,8 @@ export const api = {
   },
 
   checkDuplicate: (hash: string) =>
-    request<{ duplicate: boolean; existingId: number | null }>('/media/check-duplicate', {
+    // shared: 땅콩페밀리에 이미 있는 원본이라 서버가 파일 없이 여기에 공유로 걸었다
+    request<{ duplicate: boolean; shared?: boolean; existingId: number | null }>('/media/check-duplicate', {
       method: 'POST',
       body: JSON.stringify({ hash }),
     }),
