@@ -184,6 +184,21 @@
   color: var(--color-text-tertiary);
 }
 
+/* 한 줄 기록이 있는 사진 — 은은한 금빛 안쪽 테두리 + 옅은 바깥 빛 */
+.card.hasNote {
+  z-index: 1;
+  box-shadow: 0 0 7px rgba(232, 194, 122, 0.46), 0 0 1px rgba(196, 146, 56, 0.38);
+}
+
+.card.hasNote .imageWrap::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  box-shadow: inset 0 0 0 1.5px rgba(232, 194, 122, 0.76), inset 0 0 9px rgba(232, 194, 122, 0.16);
+}
+
 /* 선택 모드 */
 .card.selected {
   border-color: var(--color-primary);
@@ -259,7 +274,7 @@
   text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
 }
 
-/* 우측 하단: 좋아요/댓글 + 영상 길이 */
+/* 우측 하단: 좋아요/댓글 + 영상 길이 + 한 줄 기록 */
 .bottomRight {
   position: absolute;
   right: 6px;
@@ -268,9 +283,37 @@
   flex-direction: column;
   align-items: flex-end;
   gap: 3px;
-  z-index: 2;
+  z-index: 3;
   pointer-events: none;
   max-width: calc(100% - 38px);
+}
+
+.noteBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: rgba(24, 18, 10, 0.54);
+  border: 1px solid rgba(232, 194, 122, 0.58);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  color: #F6DFAD;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.32);
+}
+
+.noteDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #E8C27A;
+  box-shadow: 0 0 4px rgba(232, 194, 122, 0.85);
+  flex-shrink: 0;
+}
+
+.noteIcon {
+  display: block;
+  flex-shrink: 0;
 }
 
 /* 좋아요·댓글은 있을 때만, 사진 위에 조용히 */
@@ -324,5 +367,20 @@
   .duration {
     font-size: 10px;
     padding: 1.5px 5px;
+  }
+  .card.hasNote {
+    box-shadow: 0 0 5px rgba(232, 194, 122, 0.4), 0 0 1px rgba(196, 146, 56, 0.34);
+  }
+  .noteBadge {
+    padding: 1.5px 4px;
+    gap: 2.5px;
+  }
+  .noteDot {
+    width: 5px;
+    height: 5px;
+  }
+  .noteIcon {
+    width: 9px;
+    height: 9px;
   }
 }

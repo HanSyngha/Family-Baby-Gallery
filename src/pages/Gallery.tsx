@@ -37,10 +37,10 @@ function getDaysSinceBirth() {
   return Math.floor((today.getTime() - BIRTH.getTime()) / 86400000) + 1;
 }
 
-function sameMediaOrder(a: { id: number; createdAt: string }[], b: { id: number; createdAt: string }[]) {
+function sameMediaOrder(a: { id: number; createdAt: string; hasNote?: boolean }[], b: { id: number; createdAt: string; hasNote?: boolean }[]) {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {
-    if (a[i].id !== b[i].id || a[i].createdAt !== b[i].createdAt) return false;
+    if (a[i].id !== b[i].id || a[i].createdAt !== b[i].createdAt || !!a[i].hasNote !== !!b[i].hasNote) return false;
   }
   return true;
 }
@@ -338,6 +338,13 @@ export default function Gallery({ user, onLogout }: Props) {
   const handleCommentCountChange = useCallback((id: number, count: number) => {
     const patch = (list: MediaItem[]) =>
       list.map(item => (item.id === id ? { ...item, commentCount: count } : item));
+    setItems(patch);
+    setShuffledItems(prev => (prev ? (patch(prev as unknown as MediaItem[]) as unknown as typeof prev) : prev));
+  }, []);
+
+  const handleNoteChange = useCallback((id: number, hasNote: boolean) => {
+    const patch = (list: MediaItem[]) =>
+      list.map(item => (item.id === id ? { ...item, hasNote: hasNote || undefined } : item));
     setItems(patch);
     setShuffledItems(prev => (prev ? (patch(prev as unknown as MediaItem[]) as unknown as typeof prev) : prev));
   }, []);
@@ -822,6 +829,7 @@ export default function Gallery({ user, onLogout }: Props) {
             selectedIds={selectedIds}
             onLongPress={canShare ? enterSelectMode : undefined}
             isAdmin={user.role === 'master'}
+            canNote={!!user.notesEnabled}
           />
         )}
 
@@ -927,6 +935,7 @@ export default function Gallery({ user, onLogout }: Props) {
           onFavoriteToggle={handleFavoriteToggle}
           onDateChange={handleDateChange}
           onCommentCountChange={handleCommentCountChange}
+          onNoteChange={handleNoteChange}
           initialSlideshow={!!shuffledItems}
           hasMore={!shuffledItems && !!nextCursor}
           onLoadMore={handleLoadMore}

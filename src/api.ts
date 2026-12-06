@@ -10,11 +10,13 @@ let refreshPromise: Promise<RefreshResult> | null = null;
 export class ApiError extends Error {
   status: number;
   code?: string;
-  constructor(message: string, status: number, code?: string) {
+  data?: any;
+  constructor(message: string, status: number, code?: string, data?: any) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
+    this.data = data;
   }
 }
 
@@ -64,7 +66,7 @@ async function request<T>(url: string, options?: RequestInit & { skipAuthRedirec
   }
   if (!res.ok) {
     const data = await res.json().catch(() => ({})) as any;
-    throw new ApiError(data.error || res.statusText || `HTTP ${res.status}`, res.status, data.code);
+    throw new ApiError(data.error || res.statusText || `HTTP ${res.status}`, res.status, data.code, data);
   }
   return res.json();
 }
@@ -75,6 +77,7 @@ export interface User {
   profileImage: string | null;
   role: string;
   createdAt: string;
+  notesEnabled?: boolean;
 }
 
 export interface MediaItem {
@@ -100,6 +103,26 @@ export interface MediaItem {
   favorited: boolean;
   viewers: { userId: number; name: string; profileImage: string | null }[];
   downloaders: { userId: number; name: string; profileImage: string | null }[];
+  hasNote?: boolean;
+}
+
+export interface NoteAuthor {
+  id: number;
+  name: string;
+}
+
+export interface NoteInfo {
+  text: string | null;
+  updatedBy?: NoteAuthor | null;
+  updatedAt?: string | null;
+  unavailable?: boolean;
+}
+
+export interface NoteRevision {
+  id: number;
+  text: string;
+  editedBy: NoteAuthor;
+  editedAt: string;
 }
 
 export interface GalleryEvent {
@@ -426,6 +449,30 @@ export const api = {
   banUser: (id: number, banned: boolean) =>
     request<{ ok: boolean }>(`/users/${id}/ban`, { method: 'POST', body: JSON.stringify({ banned }) }),
   deleteUser: (id: number) => request<{ ok: boolean }>(`/users/${id}`, { method: 'DELETE' }),
+
+  // 한 줄 기록 (관리자 전용)
+  getMediaNote: (mediaId: number) => request<NoteInfo>(`/notes/media/${mediaId}`),
+  saveMediaNote: (mediaId: number, text: string, baseUpdatedAt?: string | null) =>
+    request<NoteInfo>(`/notes/media/${mediaId}`, {
+      method: 'PUT',
+      body: JSON.stringify(baseUpdatedAt === undefined ? { text } : { text, baseUpdatedAt }),
+    }),
+  getDayNote: (date: string) => request<NoteInfo>(`/notes/day/${encodeURIComponent(date)}`),
+  saveDayNote: (date: string, text: string, baseUpdatedAt?: string | null) =>
+    request<NoteInfo>(`/notes/day/${encodeURIComponent(date)}`, {
+      method: 'PUT',
+      body: JSON.stringify(baseUpdatedAt === undefined ? { text } : { text, baseUpdatedAt }),
+    }),
+  getDayNotes: (dates: string[]) => {
+    if (dates.length === 0) return Promise.resolve({ notes: {} as Record<string, NoteInfo> });
+    return request<{ notes: Record<string, NoteInfo> }>(`/notes/days?dates=${encodeURIComponent(dates.join(','))}`);
+  },
+  getNoteHistory: (params: { kind: 'media'; id: number } | { kind: 'day'; date: string }) => {
+    const qs = new URLSearchParams({ kind: params.kind });
+    if (params.kind === 'media') qs.set('id', String(params.id));
+    else qs.set('date', params.date);
+    return request<{ items: NoteRevision[] }>(`/notes/history?${qs}`);
+  },
 
   // w: 640 | 1280 → 서버가 원본에서 파생본을 만들어 캐시해 돌려준다. 생략하면 기존 300px.
   thumbUrl: (id: number, v?: string, w?: 640 | 1280 | 2048) => {

@@ -390,12 +390,88 @@
   right: 0;
   z-index: 10;
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
   padding: calc(10px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 18px max(12px, env(safe-area-inset-left, 0px));
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0.56) 0%, rgba(0, 0, 0, 0.16) 66%, rgba(0, 0, 0, 0) 100%);
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.62) 0%, rgba(0, 0, 0, 0.22) 72%, rgba(0, 0, 0, 0) 100%);
   pointer-events: none;
   transition: opacity 200ms var(--ease-out, ease), transform 200ms var(--ease-out, ease);
+}
+
+.topBarRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.topNoteRow {
+  padding-left: 52px;
+  display: flex;
+  align-items: flex-start;
+  pointer-events: none;
+}
+
+.topNoteBtn {
+  pointer-events: auto;
+  min-height: 44px;
+  max-width: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  transition: opacity 150ms ease, transform 100ms ease, background 150ms ease;
+}
+
+.topNoteBtn:active {
+  transform: scale(0.98);
+}
+
+.topNoteEmpty {
+  padding: 6px 8px 6px 2px;
+  color: rgba(232, 194, 122, 0.9);
+}
+
+.topNotePlaceholder {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+}
+
+.topNoteFilled {
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: rgba(18, 14, 8, 0.48);
+  border: 1px solid rgba(232, 194, 122, 0.36);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #FFF8EB;
+  align-items: flex-start;
+}
+
+.topNoteIcon {
+  color: #E8C27A;
+  font-size: 13px;
+  line-height: 1.4;
+  flex-shrink: 0;
+}
+
+.topNoteText {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.42;
+  color: #FFF8EB;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
 }
 
 .topHidden {
@@ -836,9 +912,15 @@
 
 @media (max-width: 320px) {
   .topBar {
-    gap: 6px;
+    gap: 2px;
     padding-left: 8px;
     padding-right: 8px;
+  }
+  .topBarRow {
+    gap: 6px;
+  }
+  .topNoteRow {
+    padding-left: 0;
   }
   .topMeta {
     gap: 6px;

@@ -1,0 +1,463 @@
+/* 한 줄 기록 편집 시트 (세 앱 공통, 디자인 토큰 기반) */
+
+.ns-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2500;
+  background: rgba(20, 16, 12, 0.56);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  overscroll-behavior: contain;
+  animation: nsFade var(--dur-fast, 180ms) var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+@keyframes nsFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.ns-sheet {
+  width: 100%;
+  max-width: 520px;
+  max-height: 88dvh;
+  background: var(--color-bg, #F7F3EC);
+  color: var(--color-text, #23190F);
+  border-radius: var(--radius-xl, 20px) var(--radius-xl, 20px) 0 0;
+  padding: 8px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 -10px 42px rgba(20, 16, 12, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  animation: nsSlideUp var(--dur-slow, 360ms) var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+@keyframes nsSlideUp {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+
+.ns-handle {
+  width: 38px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--color-border, #E0D7C7);
+  margin: 2px auto 4px;
+  flex-shrink: 0;
+}
+
+.ns-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 40px;
+}
+
+.ns-titleWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ns-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--color-text, #23190F);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ns-titleIcon {
+  color: #C9963A;
+  flex-shrink: 0;
+}
+
+.ns-subtitle {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--color-text-secondary, #6B5D4E);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ns-closeBtn {
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--color-text-secondary, #6B5D4E);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background var(--dur-instant, 100ms);
+}
+
+.ns-closeBtn:hover,
+.ns-closeBtn:active {
+  background: var(--color-border-light, rgba(0, 0, 0, 0.06));
+}
+
+/* ── 409 충돌 배너 ───────────────────────────────────────────── */
+
+.ns-conflict {
+  background: rgba(232, 194, 122, 0.18);
+  border: 1.5px solid rgba(201, 150, 58, 0.55);
+  border-radius: var(--radius, 12px);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ns-conflictHead {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--color-text, #23190F);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ns-conflictTime {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--color-text-secondary, #6B5D4E);
+}
+
+.ns-conflictText {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--color-text, #23190F);
+  background: var(--color-surface, #FFFFFF);
+  border: 1px solid var(--color-border-light, #EFE8DC);
+  border-radius: var(--radius-sm, 8px);
+  padding: 9px 11px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.ns-conflictEmpty {
+  color: var(--color-text-tertiary, #9C8F80);
+  font-style: italic;
+}
+
+.ns-conflictActions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ns-conflictBtn {
+  flex: 1 1 120px;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm, 8px);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid var(--color-border, #E0D7C7);
+  background: var(--color-surface, #FFFFFF);
+  color: var(--color-text, #23190F);
+  transition: transform var(--dur-instant, 100ms), opacity var(--dur-instant, 100ms);
+}
+
+.ns-conflictBtn:active {
+  transform: scale(0.98);
+}
+
+.ns-conflictBtnPrimary {
+  background: var(--color-primary, #A24B20);
+  border-color: var(--color-primary, #A24B20);
+  color: #FFFFFF;
+}
+
+/* ── 기록 불가 안내 ──────────────────────────────────────────── */
+
+.ns-unavailable {
+  font-size: 13px;
+  color: var(--color-text-secondary, #6B5D4E);
+  background: var(--color-surface, #FFFFFF);
+  border: 1px solid var(--color-border, #E0D7C7);
+  border-radius: var(--radius, 12px);
+  padding: 12px;
+  text-align: center;
+}
+
+/* ── 입력창 ──────────────────────────────────────────────────── */
+
+.ns-textarea {
+  width: 100%;
+  min-height: 104px;
+  max-height: 240px;
+  resize: vertical;
+  padding: 12px 13px;
+  border-radius: var(--radius, 12px);
+  border: 1.5px solid var(--color-border, #E0D7C7);
+  background: var(--color-surface, #FFFFFF);
+  color: var(--color-text, #23190F);
+  font-family: var(--font-body, inherit);
+  font-size: 15px;
+  line-height: 1.55;
+  outline: none;
+  transition: border-color var(--dur-fast, 180ms), box-shadow var(--dur-fast, 180ms);
+}
+
+.ns-textarea:focus {
+  border-color: #D1A44E;
+  box-shadow: 0 0 0 3px rgba(232, 194, 122, 0.28);
+}
+
+.ns-textarea::placeholder {
+  color: var(--color-text-tertiary, #9C8F80);
+}
+
+.ns-textarea:disabled {
+  opacity: 0.6;
+}
+
+.ns-textareaDay {
+  min-height: 132px;
+}
+
+/* ── 메타 줄 (마지막 수정자 · 남은 글자 수) ──────────────────── */
+
+.ns-metaRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--color-text-secondary, #6B5D4E);
+  padding: 0 2px;
+  flex-wrap: wrap;
+}
+
+.ns-lastEdit {
+  color: var(--color-text-secondary, #6B5D4E);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ns-clearHint {
+  color: var(--color-text-tertiary, #9C8F80);
+}
+
+.ns-remaining {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-tertiary, #9C8F80);
+  flex-shrink: 0;
+}
+
+.ns-remainingLow {
+  color: var(--color-danger, #C4453D);
+  font-weight: 700;
+}
+
+/* ── 하단 버튼 ───────────────────────────────────────────────── */
+
+.ns-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.ns-historyBtn {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--radius, 12px);
+  border: 1.5px solid var(--color-border, #E0D7C7);
+  background: var(--color-surface, #FFFFFF);
+  color: var(--color-text-secondary, #6B5D4E);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: background var(--dur-fast, 180ms), border-color var(--dur-fast, 180ms), color var(--dur-fast, 180ms);
+  white-space: nowrap;
+}
+
+.ns-historyBtn:hover {
+  background: var(--color-surface-hover, #FBF8F3);
+}
+
+.ns-historyBtnActive {
+  border-color: #D1A44E;
+  background: rgba(232, 194, 122, 0.16);
+  color: var(--color-text, #23190F);
+}
+
+.ns-saveBtn {
+  flex: 1;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: var(--radius, 12px);
+  border: none;
+  background: var(--color-primary, #A24B20);
+  color: #FFFFFF;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: opacity var(--dur-fast, 180ms), transform var(--dur-instant, 100ms);
+}
+
+.ns-saveBtn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.ns-saveBtn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+/* ── 이전 기록 서랍 ──────────────────────────────────────────── */
+
+.ns-historyPanel {
+  border-top: 1px solid var(--color-border-light, #EFE8DC);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ns-historyHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--color-text-secondary, #6B5D4E);
+  padding: 0 2px;
+}
+
+.ns-historyEmpty {
+  font-size: 13px;
+  color: var(--color-text-tertiary, #9C8F80);
+  text-align: center;
+  padding: 16px 8px;
+}
+
+.ns-historyList {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 210px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.ns-revItem {
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm, 8px);
+  border: 1px solid var(--color-border-light, #EFE8DC);
+  background: var(--color-surface, #FFFFFF);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  transition: border-color var(--dur-fast, 180ms), background var(--dur-fast, 180ms);
+}
+
+.ns-revItem:hover,
+.ns-revItem:active {
+  border-color: #D1A44E;
+  background: var(--color-surface-hover, #FBF8F3);
+}
+
+.ns-revItem:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ns-revTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--color-text-secondary, #6B5D4E);
+}
+
+.ns-revRestore {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--color-primary, #A24B20);
+  flex-shrink: 0;
+}
+
+.ns-revText {
+  font-size: 13.5px;
+  line-height: 1.48;
+  color: var(--color-text, #23190F);
+  white-space: pre-wrap;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ── 초소형 화면 (280px 폴드 커버 등) ────────────────────────── */
+
+@media (max-width: 320px) {
+  .ns-sheet {
+    padding: 6px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+    gap: 8px;
+  }
+  .ns-title {
+    font-size: 15.5px;
+  }
+  .ns-textarea {
+    font-size: 14px;
+    padding: 10px;
+    min-height: 92px;
+  }
+  .ns-historyBtn {
+    padding: 0 10px;
+    font-size: 13px;
+  }
+  .ns-saveBtn {
+    padding: 0 12px;
+    font-size: 14px;
+  }
+}
+
+@media (min-width: 768px) {
+  .ns-backdrop {
+    align-items: center;
+    padding: 24px;
+  }
+  .ns-sheet {
+    border-radius: var(--radius-xl, 20px);
+    padding: 12px 20px 20px;
+    max-height: 82vh;
+  }
+  .ns-handle {
+    display: none;
+  }
+}

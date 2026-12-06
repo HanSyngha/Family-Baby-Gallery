@@ -8,6 +8,7 @@ import crypto from 'crypto';
 import { pipeline } from 'stream/promises';
 import { v4 as uuidv4 } from 'uuid';
 import { ensureDerivative, parseDerivativeWidth } from '../derivatives.js';
+import { attachHasNote } from '../notes-access.js';
 
 const DATA_DIR = path.resolve('data');
 const CHUNKS_DIR = path.join(DATA_DIR, 'chunks');
@@ -184,6 +185,8 @@ export function registerMediaRoutes(app: FastifyInstance) {
       return { ...rest, viewCount: row.viewCount || 0, shareCount: row.shareCount || 0, liked: !!row.liked, favorited: !!row.favorited, viewers, downloaders };
     });
 
+    attachHasNote(items, (request as any).user);
+
     const noPagination = sort === 'likes' || sort === 'views' || sort === 'favorites';
     if (!noPagination && after) {
       // 위 방향 응답: prevCursor = 이번 묶음의 가장 최근 것(더 최근이 남았을 때만)
@@ -237,6 +240,8 @@ export function registerMediaRoutes(app: FastifyInstance) {
       return { ...rest, viewCount: row.viewCount || 0, shareCount: row.shareCount || 0, liked: !!row.liked, favorited: !!row.favorited, viewers, downloaders };
     });
 
+    attachHasNote(items, (request as any).user);
+
     return { items, nextCursor: rows.length === lim ? makeVideoCursor(rows[rows.length - 1]) : null };
   });
 
@@ -275,7 +280,9 @@ export function registerMediaRoutes(app: FastifyInstance) {
     const viewers = isMaster && row.viewersJson ? JSON.parse(row.viewersJson).filter((v: any) => v.userId !== null) : [];
     const downloaders = isMaster && row.downloadersJson ? JSON.parse(row.downloadersJson).filter((d: any) => d.userId !== null) : [];
     const { viewersJson, downloadersJson, ...rest } = row;
-    return { ...rest, viewCount: row.viewCount || 0, liked: !!row.liked, favorited: !!row.favorited, viewers, downloaders };
+    const item = { ...rest, viewCount: row.viewCount || 0, liked: !!row.liked, favorited: !!row.favorited, viewers, downloaders };
+    attachHasNote([item], (request as any).user);
+    return item;
   });
 
   // 업로드 전 중복 체크 (해시)

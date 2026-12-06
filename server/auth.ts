@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import db from './db.js';
+import { canUserUseNotes } from './notes-access.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret';
 // 토큰 발급 앱 식별(aud). family(peanut-family)와 같은 호스트(포트만 다름)라 쿠키 저장소를 공유하고,
@@ -270,6 +271,9 @@ export function registerAuthRoutes(app: FastifyInstance) {
       const refreshToken = createRefreshSession(user.id, `web:${request.headers['user-agent'] || 'unknown'}`);
       reply.setCookie(REFRESH_COOKIE, refreshToken, REFRESH_COOKIE_OPTS(secure));
       logAuth('WEB_REFRESH_BOOTSTRAP', request, { userId: user.id, name: user.name });
+    }
+    if (user && canUserUseNotes((request as any).user)) {
+      return { ...user, notesEnabled: true };
     }
     return user || null;
   });

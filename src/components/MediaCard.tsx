@@ -65,7 +65,7 @@ export default function MediaCard({ item, index = 0, onClick, selectMode, select
 
   return (
     <div
-      className={`${styles.card} ${selectMode && selected ? styles.selected : ''}`}
+      className={`${styles.card} ${item.hasNote ? styles.hasNote : ''} ${selectMode && selected ? styles.selected : ''}`}
       onClick={handleClick}
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
@@ -139,8 +139,8 @@ export default function MediaCard({ item, index = 0, onClick, selectMode, select
           </div>
         )}
 
-        {/* 우측 하단: 좋아요/댓글 수 + 영상 길이 */}
-        {((!selectMode && (item.likeCount > 0 || item.commentCount > 0)) || (item.type === 'video' && !!item.duration)) && (
+        {/* 우측 하단: 좋아요/댓글 수 + 영상 길이 + 한 줄 기록 표시 */}
+        {((!selectMode && (item.likeCount > 0 || item.commentCount > 0 || !!item.hasNote)) || (item.type === 'video' && !!item.duration)) && (
           <div className={styles.bottomRight}>
             {!selectMode && (item.likeCount > 0 || item.commentCount > 0) && (
               <div className={styles.countOverlay}>
@@ -160,6 +160,15 @@ export default function MediaCard({ item, index = 0, onClick, selectMode, select
             )}
             {item.type === 'video' && item.duration && (
               <span className={styles.duration}>{formatDuration(item.duration)}</span>
+            )}
+            {!selectMode && item.hasNote && (
+              <span className={styles.noteBadge} title="한 줄 기록 있음" aria-label="한 줄 기록 있음">
+                <span className={styles.noteDot} aria-hidden="true" />
+                <svg className={styles.noteIcon} width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 20h9" />
+                  <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                </svg>
+              </span>
             )}
           </div>
         )}

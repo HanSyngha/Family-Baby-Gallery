@@ -21,6 +21,7 @@
 
 .dateLine {
   flex: 1;
+  min-width: 8px;
   height: 1px;
   background: var(--color-border);
 }
@@ -63,6 +64,72 @@
   letter-spacing: -0.2px;
 }
 
+/* 관리자 전용: 날짜 머리글 오른쪽 하루 이야기 버튼 */
+.dayNoteBtn {
+  flex: 0 1 auto;
+  min-width: 32px;
+  min-height: 32px;
+  max-width: 130px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--color-text-tertiary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: background var(--dur-fast, 180ms), color var(--dur-fast, 180ms), border-color var(--dur-fast, 180ms), transform var(--dur-instant, 100ms);
+}
+
+.dayNoteBtn:hover {
+  background: rgba(232, 194, 122, 0.14);
+  color: #B47D22;
+}
+
+.dayNoteBtn:active {
+  transform: scale(0.95);
+}
+
+.dayNoteBtnFilled {
+  background: rgba(232, 194, 122, 0.18);
+  border-color: rgba(201, 150, 58, 0.42);
+  color: #8C5E14;
+  padding: 0 10px 0 8px;
+}
+
+.dayNoteIcon {
+  flex-shrink: 0;
+}
+
+.dayNotePreview {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+@media (max-width: 340px) {
+  .dateHeader {
+    gap: 6px;
+    padding: 14px 2px 8px;
+  }
+  .dateLabel {
+    font-size: 15px;
+  }
+  .dayNoteBtn {
+    max-width: 78px;
+    padding: 0 6px;
+  }
+  .dayNotePreview {
+    font-size: 11px;
+  }
+}
+
 .grid {
   display: grid;
   grid-template-columns: repeat(var(--grid-cols, 2), 1fr);
@@ -75,6 +142,7 @@
     gap: 3px;
   }
   .dateHeader { padding: 20px 4px 12px; }
+  .dayNoteBtn { max-width: 220px; }
 }
 
 @media (min-width: 1024px) {
@@ -82,6 +150,7 @@
     grid-template-columns: repeat(4, 1fr) !important;
     gap: 3px;
   }
+  .dayNoteBtn { max-width: 300px; }
 }
 
 @media (min-width: 1400px) {
