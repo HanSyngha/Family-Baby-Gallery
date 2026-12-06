@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { api, type User } from '../api';
+import { useBackClose } from '../hooks/useBackClose';
 import {
   newGame, act, ACTIONS, TOTAL_DAYS, SLOTS, SLOT_LABEL,
   chapterOf, scriptEventOf, currentSlot, gradeOf,
@@ -110,6 +111,10 @@ export default function Game({ user, onClose }: Props) {
   useEffect(() => {
     if (tab === 'rank') api.getGameLeaderboard().then(setRank).catch(() => {});
   }, [tab]);
+
+  useBackClose(openCat !== null, () => setOpenCat(null), 'game-action');
+  useBackClose(teacher !== null, () => setTeacher(null), 'game-teacher');
+  useBackClose(dayEnd !== null, () => setDayEnd(null), 'game-day-end');
 
   // ── 화면 ───────────────────────────────────────────────────────────────
   if (loading) {

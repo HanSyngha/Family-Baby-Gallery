@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import { api, type Comment, type MediaItem, type User } from '../api';
+import { useBackClose } from '../hooks/useBackClose';
 import styles from './ShortsViewer.module.css';
 
 interface Props {
@@ -152,6 +153,8 @@ export default function ShortsViewer({ user, onClose }: Props) {
 
   const active = items[index] ?? null;
   const canEdit = active && (active.uploaderId === user.id || user.role === 'master');
+  const closeComments = useCallback(() => setShowComments(false), []);
+  useBackClose(showComments && !!active, closeComments, 'shorts-comments');
 
   const loadVideos = useCallback(async (cursor: string | null, append: boolean) => {
     if (loadedCursors.current.has(cursor)) return;

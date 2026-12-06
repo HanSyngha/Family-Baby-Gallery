@@ -29,9 +29,9 @@ export default function App() {
 
   return (
     <Routes>
-      <Route path="/login" element={user ? <Navigate to="/" /> : <Login />} />
-      <Route path="/game" element={user ? <GameRoute user={user} /> : <Navigate to="/login" />} />
-      <Route path="/*" element={user ? <Gallery user={user} onLogout={logout} /> : <Navigate to="/login" />} />
+      <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
+      <Route path="/game" element={user ? <GameRoute user={user} /> : <Navigate to="/login" replace />} />
+      <Route path="/*" element={user ? <Gallery user={user} onLogout={logout} /> : <Navigate to="/login" replace />} />
     </Routes>
   );
 }
@@ -40,7 +40,7 @@ function GameRoute({ user }: { user: any }) {
   const nav = useNavigate();
   return (
     <Suspense fallback={null}>
-      <Game user={user} onClose={() => nav('/')} />
+      <Game user={user} onClose={() => (history.state?.idx > 0 ? nav(-1) : nav('/', { replace: true }))} />
     </Suspense>
   );
 }

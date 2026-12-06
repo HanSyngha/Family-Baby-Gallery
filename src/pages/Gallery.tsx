@@ -5,6 +5,7 @@ import { useUploadQueue } from '../hooks/useUploadQueue';
 import { useProcessingStatus } from '../hooks/useProcessingStatus';
 import { usePinchColumns } from '../hooks/usePinchColumns';
 import { usePushNotification } from '../hooks/usePushNotification';
+import { useBackClose } from '../hooks/useBackClose';
 import MediaGrid from '../components/MediaGrid';
 import Lightbox from '../components/Lightbox';
 import ShortsViewer from '../components/ShortsViewer';
@@ -271,6 +272,7 @@ export default function Gallery({ user, onLogout }: Props) {
     await api.deleteMedia(id);
     setItems(prev => prev.filter(i => i.id !== id));
     setLightboxIndex(null);
+    setShuffledItems(null);
   }, []);
 
   const handleLikeToggle = useCallback((id: number, liked: boolean) => {
@@ -370,7 +372,6 @@ export default function Gallery({ user, onLogout }: Props) {
           } else {
             // 현재 창 밖의 날짜로 이동한 경우 라이트박스를 닫아 잘못된 사진/날짜 고정을 방지
             setLightboxIndex(null);
-            if (history.state?.modal === 'lightbox') history.back();
           }
         }
       }
@@ -466,13 +467,11 @@ export default function Gallery({ user, onLogout }: Props) {
   // 뒤로가기로 라이트박스/모달 닫기
   const openLightbox = useCallback((index: number) => {
     setLightboxIndex(index);
-    history.pushState({ modal: 'lightbox' }, '');
   }, []);
 
   const closeLightbox = useCallback(() => {
     setLightboxIndex(null);
     setShuffledItems(null);
-    if (history.state?.modal === 'lightbox') history.back();
   }, []);
 
   const startRandomSlideshow = useCallback(async () => {
@@ -488,7 +487,6 @@ export default function Gallery({ user, onLogout }: Props) {
     }
     setShuffledItems(arr);
     setLightboxIndex(0);
-    history.pushState({ modal: 'lightbox' }, '');
   }, []);
 
   // 선택한 항목만 무한 반복 재생
@@ -497,7 +495,6 @@ export default function Gallery({ user, onLogout }: Props) {
     if (sel.length === 0) return;
     setShuffledItems(sel as any);
     setLightboxIndex(0);
-    history.pushState({ modal: 'lightbox' }, '');
     exitSelectMode();
   }, [items, selectedIds, exitSelectMode]);
 
@@ -519,22 +516,22 @@ export default function Gallery({ user, onLogout }: Props) {
 
   const openUpload = useCallback(() => {
     setShowUpload(true);
-    history.pushState({ modal: 'upload' }, '');
   }, []);
 
   const closeUpload = useCallback(() => {
     setShowUpload(false);
-    if (history.state?.modal === 'upload') history.back();
   }, []);
 
-  useEffect(() => {
-    const onPopState = () => {
-      setLightboxIndex(null);
-      setShowUpload(false);
-    };
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+  const closeShorts = useCallback(() => setShowShorts(false), []);
+  const closeAdmin = useCallback(() => setShowAdmin(false), []);
+  const closeMenu = useCallback(() => setShowMenu(false), []);
+
+  const lightboxOpen = lightboxIndex !== null && !!((shuffledItems as any) ?? items)[lightboxIndex];
+  useBackClose(lightboxOpen, closeLightbox, 'lightbox');
+  useBackClose(showUpload, closeUpload, 'upload');
+  useBackClose(showShorts, closeShorts, 'shorts');
+  useBackClose(showAdmin, closeAdmin, 'admin');
+  useBackClose(showMenu, closeMenu, 'menu');
 
   // 페밀리앱에서 들어온 master에게만 '땅콩페밀리로' 돌아가기 제공 (non-master는 페밀리앱 접근 경로 없음)
   const fromFamily = (() => { try { return sessionStorage.getItem('peanut_from_family') === '1'; } catch { return false; } })();

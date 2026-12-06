@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api, type GalleryEvent } from '../api';
+import { useBackClose } from '../hooks/useBackClose';
 
 const COLORS = ['#946b2d', '#E8943A', '#C0392B', '#27AE60', '#2980B9', '#8E44AD', '#D88C00', '#E84393'];
 
@@ -12,6 +13,7 @@ interface Props {
 }
 
 export default function EventModal({ date, event, onSaved, onClose, onApply }: Props) {
+  useBackClose(true, onClose, 'event-modal');
   const [title, setTitle] = useState(event?.title ?? '');
   const [startDate, setStart] = useState(event?.startDate ?? date);
   const [endDate, setEnd] = useState(event?.endDate ?? date);

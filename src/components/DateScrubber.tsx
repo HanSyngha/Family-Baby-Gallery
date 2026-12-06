@@ -1,5 +1,6 @@
 import { useRef, useState, useCallback, useEffect, useMemo } from 'react';
 import type { MediaItem, GalleryEvent } from '../api';
+import { useBackClose } from '../hooks/useBackClose';
 import styles from './DateScrubber.module.css';
 
 interface Props {
@@ -132,6 +133,9 @@ export default function DateScrubber({ items, events, babyBirth, getScrollEl, se
     const t = setTimeout(check, 300);
     return () => clearTimeout(t);
   }, [items.length, getScrollEl]);
+
+  const closeCal = useCallback(() => setShowCal(false), []);
+  useBackClose(showCal, closeCal, 'date-calendar');
 
   useEffect(() => () => { if (rafRef.current) cancelAnimationFrame(rafRef.current); }, []);
 
