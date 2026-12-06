@@ -26,7 +26,9 @@ app.addContentTypeParser('application/octet-stream', (_req, payload, done) => {
 
 // 캐시 제어
 app.addHook('onSend', (request, reply, _payload, done) => {
-  if (request.url.startsWith('/api/')) {
+  // 사진·영상 라우트가 직접 정한 캐시(파일명이 UUID라 1년 immutable)는 덮지 않는다.
+  // 그 밖의 API(목록·댓글 등 데이터)는 매번 새로 받는다.
+  if (request.url.startsWith('/api/') && !reply.hasHeader('Cache-Control')) {
     reply.header('Cache-Control', 'no-store');
     reply.header('Vary', 'Cookie');
   }
@@ -50,6 +52,12 @@ if (fs.existsSync(publicDir)) {
   await app.register(fastifyStatic, {
     root: publicDir,
     prefix: '/',
+    cacheControl: false,
+    // assets/는 빌드 때 파일명에 해시가 붙어 배포마다 주소가 바뀐다 → 1년 캐시해도 새 코드가 바로 적용된다.
+    // index.html·sw.js·manifest 등 이름이 고정된 파일은 매번 서버에 확인(안 바뀌었으면 304)한다.
+    setHeaders: (res, filePath) => {
+      res.setHeader('Cache-Control', filePath.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache');
+    },
   });
 
   // SPA fallback: API가 아닌 모든 요청을 index.html로

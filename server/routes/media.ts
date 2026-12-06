@@ -117,6 +117,20 @@ function makeVideoCursor(row: any): string {
   return `${row.createdAt}|${row.id}`;
 }
 
+// 사진·영상 파일은 파일명이 UUID라 내용이 바뀌지 않는다 → 브라우저에 1년 캐시(private: 본인 기기에만).
+const MEDIA_CACHE = 'private, max-age=31536000, immutable';
+
+// 재생목록 안의 조각 주소에 재생목록 수정 시각을 붙인다. 조각은 1년 캐시하므로,
+// 영상을 다시 변환(retranscode)해 같은 이름의 조각이 바뀌면 주소도 바뀌어야 새 조각을 받는다.
+function versionedPlaylist(playlistPath: string): string {
+  const v = Math.floor(fs.statSync(playlistPath).mtimeMs).toString(36);
+  return fs.readFileSync(playlistPath, 'utf8')
+    .replace(/URI="([^"?]+)"/g, `URI="$1?v=${v}"`)
+    .split('\n')
+    .map(line => { const t = line.trim(); return t && !t.startsWith('#') ? `${t}?v=${v}` : line; })
+    .join('\n');
+}
+
 export function registerMediaRoutes(app: FastifyInstance) {
   // 미디어 목록 (커서 기반 페이지네이션, sort 지원)
   app.get('/api/media', { preHandler: authenticate }, async (request) => {
@@ -628,7 +642,7 @@ export function registerMediaRoutes(app: FastifyInstance) {
       'Content-Length': stat.size,
       'Content-Type': media.mimeType,
       'Accept-Ranges': 'bytes',
-      'Cache-Control': 'max-age=31536000, immutable',
+      'Cache-Control': MEDIA_CACHE,
     });
     return reply.send(fs.createReadStream(filePath));
   });
@@ -647,12 +661,14 @@ export function registerMediaRoutes(app: FastifyInstance) {
       if (deriv) {
         reply.headers({
           'Content-Type': 'image/webp',
-          'Cache-Control': 'max-age=31536000, immutable',
+          'Cache-Control': MEDIA_CACHE,
         });
         return reply.send(fs.createReadStream(deriv));
       }
     }
 
+    // 파생본(?w=)을 못 만들어 300px로 대신 줄 때는 그 주소에 오래 남지 않게 한다(다음에 다시 시도).
+    const thumbCache = width ? 'private, no-cache' : MEDIA_CACHE;
     const thumbPath = path.join(resolveDataDir(media.source), 'thumbnails', media.filename + '.webp');
     if (!fs.existsSync(thumbPath)) {
       // 썸네일이 애초에 안 만들어진 항목(전체의 0.02% 수준)은 갤러리에 빈 칸으로 남는다.
@@ -661,14 +677,14 @@ export function registerMediaRoutes(app: FastifyInstance) {
       if (!rescued) return reply.code(404).send({ error: 'Thumbnail not found' });
       reply.headers({
         'Content-Type': 'image/webp',
-        'Cache-Control': 'max-age=31536000, immutable',
+        'Cache-Control': thumbCache,
       });
       return reply.send(fs.createReadStream(rescued));
     }
 
     reply.headers({
       'Content-Type': 'image/webp',
-      'Cache-Control': 'max-age=31536000, immutable',
+      'Cache-Control': thumbCache,
     });
     return reply.send(fs.createReadStream(thumbPath));
   });
@@ -686,7 +702,7 @@ export function registerMediaRoutes(app: FastifyInstance) {
       'Content-Type': 'application/vnd.apple.mpegurl',
       'Cache-Control': 'no-cache',
     });
-    return reply.send(fs.createReadStream(playlistPath));
+    return reply.send(versionedPlaylist(playlistPath));
   });
 
   // HLS segment 서빙
@@ -704,7 +720,7 @@ export function registerMediaRoutes(app: FastifyInstance) {
     const contentType = segment.endsWith('.ts') ? 'video/mp2t' : 'video/mp4';
     reply.headers({
       'Content-Type': contentType,
-      'Cache-Control': 'max-age=31536000, immutable',
+      'Cache-Control': MEDIA_CACHE,
     });
     return reply.send(fs.createReadStream(segmentPath));
   });

@@ -12,12 +12,9 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// API 요청은 브라우저 HTTP 캐시를 무시하고 반드시 서버에서 가져옴
-self.addEventListener('fetch', (event) => {
-  if (event.request.url.includes('/api/')) {
-    event.respondWith(fetch(event.request, { cache: 'no-store' }));
-  }
-});
+// API는 가로채지 않는다 — 서버가 정한 캐시 헤더를 브라우저가 그대로 따른다
+// (목록·댓글 같은 데이터는 no-store, 사진·영상은 파일명이 UUID라 1년 immutable).
+self.addEventListener('fetch', () => {});
 
 // Service Worker for Push Notifications
 self.addEventListener('push', (event) => {

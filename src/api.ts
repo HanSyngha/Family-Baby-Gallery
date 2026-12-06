@@ -1,4 +1,8 @@
 const BASE = '/api';
+
+// 사진·영상 주소의 캐시 버전. 서버가 미디어를 1년 캐시(immutable)로 내려주므로,
+// 썸네일·파생본을 같은 파일명으로 다시 만들었을 때만 이 값을 올려 모든 기기가 새로 받게 한다.
+const MEDIA_CV = '1';
 const IS_PWA = typeof window !== 'undefined' && window.matchMedia('(display-mode: standalone)').matches;
 let refreshPromise: Promise<boolean> | null = null;
 
@@ -405,13 +409,12 @@ export const api = {
 
   // w: 640 | 1280 → 서버가 원본에서 파생본을 만들어 캐시해 돌려준다. 생략하면 기존 300px.
   thumbUrl: (id: number, v?: string, w?: 640 | 1280 | 2048) => {
-    const q = new URLSearchParams();
+    const q = new URLSearchParams({ cv: MEDIA_CV });
     if (v) q.set('v', v);
     if (w) q.set('w', String(w));
-    const qs = q.toString();
-    return `${BASE}/media/${id}/thumb${qs ? `?${qs}` : ''}`;
+    return `${BASE}/media/${id}/thumb?${q}`;
   },
-  fileUrl: (id: number, v?: string) => `${BASE}/media/${id}/file${v ? `?v=${v}` : ''}`,
+  fileUrl: (id: number, v?: string) => `${BASE}/media/${id}/file?cv=${MEDIA_CV}${v ? `&v=${v}` : ''}`,
   hlsUrl: (id: number) => `${BASE}/media/${id}/hls/playlist.m3u8`,
   downloadUrl: (id: number) => `${BASE}/media/${id}/download`,
 };
