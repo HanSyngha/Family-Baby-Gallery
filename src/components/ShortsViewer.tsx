@@ -141,6 +141,8 @@ export default function ShortsViewer({ user, onClose }: Props) {
   const [showComments, setShowComments] = useState(false);
   const [comments, setComments] = useState<Comment[]>([]);
   const [commentsLoading, setCommentsLoading] = useState(false);
+  // 내가 댓글을 달면 올린다 — 그 전에 출발한 다시 불러오기 응답이 내 댓글을 덮지 않게
+  const commentEdits = useRef(0);
   const [commentText, setCommentText] = useState('');
   const [commentSending, setCommentSending] = useState(false);
   const loadedCursors = useRef(new Set<string | null>());
@@ -183,11 +185,29 @@ export default function ShortsViewer({ user, onClose }: Props) {
     if (!showComments || !active) return;
     let alive = true;
     setCommentsLoading(true);
-    api.getComments(active.id)
+    const id = active.id;
+    api.getComments(id)
       .then(data => { if (alive) setComments(data); })
       .catch(() => { if (alive) setComments([]); })
       .finally(() => { if (alive) setCommentsLoading(false); });
-    return () => { alive = false; };
+    // 댓글 시트를 연 동안 다른 사람이 단 댓글도 보이게 5초마다 다시 불러온다(화면이 가려지면 쉼).
+    const refresh = () => {
+      if (document.visibilityState !== 'visible') return;
+      const seen = commentEdits.current;
+      api.getComments(id)
+        .then(data => {
+          if (!alive || seen !== commentEdits.current) return;
+          setComments(prev => (JSON.stringify(prev) === JSON.stringify(data) ? prev : data));
+        })
+        .catch(() => {});
+    };
+    const timer = setInterval(refresh, 5000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
   }, [showComments, active?.id]);
 
   useEffect(() => {
@@ -264,6 +284,7 @@ export default function ShortsViewer({ user, onClose }: Props) {
     setCommentSending(true);
     try {
       const created = await api.addComment(active.id, text);
+      commentEdits.current++;
       setComments(prev => [...prev, created]);
       setCommentText('');
       setItems(prev => prev.map(item => item.id === active.id ? { ...item, commentCount: item.commentCount + 1 } : item));

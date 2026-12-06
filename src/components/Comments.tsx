@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { api, type Comment as CommentType, type User } from '../api';
 import styles from './Comments.module.css';
 
@@ -17,6 +17,9 @@ function revealOnFocus(e: { currentTarget: HTMLElement }) {
   setTimeout(() => el.scrollIntoView({ block: 'nearest' }), 300);
 }
 
+// 사진을 띄워 둔 동안 다른 사람이 단 댓글도 보이도록 다시 불러오는 간격
+const COMMENT_POLL_MS = 5000;
+
 export default function Comments({ mediaId, user }: Props) {
   const [comments, setComments] = useState<CommentType[]>([]);
   const [text, setText] = useState('');
@@ -25,15 +28,39 @@ export default function Comments({ mediaId, user }: Props) {
   const [editId, setEditId] = useState<number | null>(null);
   const [editText, setEditText] = useState('');
 
+  // 내가 댓글을 달거나 고치면 올린다 — 그 전에 출발한 다시 불러오기 응답이 내 변경을 덮지 않게
+  const localEdits = useRef(0);
+
   useEffect(() => {
-    api.getComments(mediaId).then(setComments).catch(() => {});
+    let alive = true;
+    setComments([]);
     setReplyTo(null);
     setEditId(null);
+    // 열린 동안 COMMENT_POLL_MS마다 다시 불러온다. 화면이 가려져 있으면 쉬고, 다시 보이면 바로 불러온다.
+    const load = () => {
+      if (document.visibilityState !== 'visible') return;
+      const seen = localEdits.current;
+      api.getComments(mediaId)
+        .then(c => {
+          if (!alive || seen !== localEdits.current) return;
+          setComments(prev => (JSON.stringify(prev) === JSON.stringify(c) ? prev : c));
+        })
+        .catch(() => {});
+    };
+    load();
+    const timer = setInterval(load, COMMENT_POLL_MS);
+    document.addEventListener('visibilitychange', load);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', load);
+    };
   }, [mediaId]);
 
   const submit = useCallback(async () => {
     if (!text.trim()) return;
     const c = await api.addComment(mediaId, text.trim());
+    localEdits.current++;
     setComments(prev => [...prev, c]);
     setText('');
   }, [mediaId, text]);
@@ -41,6 +68,7 @@ export default function Comments({ mediaId, user }: Props) {
   const submitReply = useCallback(async (topId: number) => {
     if (!replyText.trim()) return;
     const c = await api.addComment(mediaId, replyText.trim(), topId);
+    localEdits.current++;
     setComments(prev => [...prev, c]);
     setReplyText('');
     setReplyTo(null);
@@ -49,6 +77,7 @@ export default function Comments({ mediaId, user }: Props) {
   const saveEdit = useCallback(async (id: number) => {
     if (!editText.trim()) return;
     const updated = await api.editComment(id, editText.trim());
+    localEdits.current++;
     setComments(prev => prev.map(c => (c.id === id ? updated : c)));
     setEditId(null);
     setEditText('');
@@ -57,6 +86,7 @@ export default function Comments({ mediaId, user }: Props) {
   const remove = useCallback(async (id: number) => {
     if (!confirm('댓글을 삭제할까요?')) return;
     await api.deleteComment(id);
+    localEdits.current++;
     setComments(prev => prev.filter(c => c.id !== id && c.parentId !== id));
   }, []);
 
