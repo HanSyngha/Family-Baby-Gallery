@@ -1850,6 +1850,10 @@
   animation: likeHintAnim 3200ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+.likeHintBubbleNoFace {
+  padding-left: 11px;
+}
+
 .likeHintBubble::before,
 .likeHintBubble::after {
   content: '';
@@ -1942,6 +1946,9 @@
     padding: 5px 9px 5px 6px;
     border-radius: 14px;
   }
+  .likeHintBubbleNoFace {
+    padding-left: 9px;
+  }
   .likeHintFace {
     width: 22px;
     height: 22px;
@@ -1969,6 +1976,9 @@
     max-width: 268px;
     padding: 7px 13px 7px 8px;
   }
+  .likeHintBubbleNoFace {
+    padding-left: 13px;
+  }
   .likeHintFace {
     width: 28px;
     height: 28px;
@@ -1990,6 +2000,9 @@
     gap: 9px;
     max-width: 296px;
     padding: 8px 15px 8px 9px;
+  }
+  .likeHintBubbleNoFace {
+    padding-left: 15px;
   }
   .likeHintFace {
     width: 30px;

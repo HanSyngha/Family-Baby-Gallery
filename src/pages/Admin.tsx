@@ -128,7 +128,7 @@ export default function Admin({ user, onBack }: Props) {
                   </div>
                   <div className={styles.stat}>
                     <span className={styles.statNum}>{u.downloadCount}</span>
-                    <span className={styles.statLabel}>저장</span>
+                    <span className={styles.statLabel}>다운로드</span>
                   </div>
                   <div className={styles.stat}>
                     <span className={styles.statNum}>{u.likeCount}</span>

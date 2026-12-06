@@ -871,7 +871,7 @@ export default function Gallery({ user, onLogout }: Props) {
             title="선택 항목 다운로드"
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
-            <span>저장</span>
+            <span>다운로드</span>
           </button>
           <button
             className={styles.shareBtn}
