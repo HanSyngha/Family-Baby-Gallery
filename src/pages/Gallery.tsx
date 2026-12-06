@@ -553,7 +553,9 @@ export default function Gallery({ user, onLogout }: Props) {
             </button>
           )}
           <img src="/땅땅로고.png" alt="" className={styles.headerLogo} />
-          <span className={styles.headerTitle}>땅콩땅콩땅콩콩땅</span>
+          <div className={styles.headerTitleWrap}>
+            <span className={styles.headerTitle}>땅콩땅콩땅콩콩땅</span>
+          </div>
         </div>
         <div className={styles.headerRight}>
           {!selectMode && (

@@ -22,26 +22,59 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .headerLogo {
   width: 32px;
   height: 32px;
+  flex-shrink: 0;
   filter: drop-shadow(0 1px 3px rgba(139, 105, 20, 0.12));
 }
 
+/* 제목 칸 = 오른쪽 버튼들을 놓고 남는 폭. 제목은 줄바꿈하지 않고 이 폭에 맞춰 20→14px로 줄어든다.
+   (모바일에서 버튼 4~5개 + 뒤로가기에 밀려 두 줄·여덟 줄로 꺾이던 문제) */
+.headerTitleWrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  container-type: inline-size;
+}
+
 .headerTitle {
+  display: block;
   font-family: var(--font-display);
   font-size: 20px;
+  font-size: clamp(14px, calc(100cqi / 6.6), 20px);
   font-weight: 700;
   color: var(--color-primary);
   letter-spacing: -0.3px;
+  white-space: nowrap;
+}
+
+/* 14px로도 안 들어가면(갤폴드 접힘 등) 로고만 남긴다 */
+@container (max-width: 92px) {
+  .headerTitle { display: none; }
 }
 
 .headerRight {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 639px) {
+  .header { padding-left: 14px; padding-right: 14px; }
+  .headerLeft { gap: 8px; }
+  .headerRight { gap: 4px; }
+}
+
+/* 갤폴드 접힘(280px): 버튼 5개 + 아바타가 들어가도록 간격·버튼 폭을 줄인다 */
+@media (max-width: 340px) {
+  .headerRight { gap: 0; }
+  .headerRight .selectBtn { width: 32px; }
 }
 
 .uploadBtn {
