@@ -570,7 +570,7 @@ export function registerMediaRoutes(app: FastifyInstance) {
   });
 
   // 썸네일 서빙
-  app.get('/api/media/:id/thumb', async (request, reply) => {
+  app.get('/api/media/:id/thumb', { preHandler: authenticate }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const media = db.prepare('SELECT filename, type, source FROM media WHERE id = ?').get(parseInt(id)) as any;
     if (!media) return reply.code(404).send({ error: 'Not found' });
