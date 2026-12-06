@@ -13,6 +13,7 @@ import Admin from './Admin';
 import DateScrubber from '../components/DateScrubber';
 import styles from './Gallery.module.css';
 import Icon from '../components/ui/Icon';
+import { showToast } from '../components/ui/Toast';
 
 interface Props {
   user: User;
@@ -21,7 +22,7 @@ interface Props {
 
 type SortMode = 'recent' | 'likes' | 'views' | 'favorites';
 
-// 업로드 복원(#3): viewer(부모님·친척)가 구앱에 올리면 땅콩페밀리 땅땅&콩콩으로 동기화됨.
+// 업로드 복원(#3): viewer(부모님·친척)가 구앱에 올리면 땅콩패밀리 땅땅&콩콩으로 동기화됨.
 // 기본 활성. env VITE_UPLOAD_ENABLED='false'로만 비활성(kill-switch).
 const UPLOAD_ENABLED = import.meta.env.VITE_UPLOAD_ENABLED !== 'false';
 
@@ -50,6 +51,8 @@ export default function Gallery({ user, onLogout }: Props) {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [prevCursor, setPrevCursor] = useState<string | null>(null); // 날짜 점프 후 위(더 최근)로 이어 불러올 커서
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [showUpload, setShowUpload] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
@@ -84,22 +87,42 @@ export default function Gallery({ user, onLogout }: Props) {
   const prevCursorRef = useRef<string | null>(null);
   prevCursorRef.current = prevCursor;
 
-  const loadMore = useCallback(async (cursor?: string | null, sortMode?: SortMode) => {
+  const loadMore = useCallback(async (cursor?: string | null, sortMode?: SortMode, opts?: { silent?: boolean }) => {
     const s = sortMode ?? sort;
     const gen = cursor ? listGenRef.current : ++listGenRef.current;
-    const data = await api.getMedia(cursor, s);
-    if (gen !== listGenRef.current) return null;
     if (cursor) {
-      setItems(prev => [...prev, ...data.items]);
-    } else {
-      setItems(data.items);
-      setPrevCursor(null);
-      windowAnchorRef.current = null;
+      setLoadMoreError(false);
+    } else if (!opts?.silent) {
+      setLoadError(false);
+      setLoadMoreError(false);
     }
-    setNextCursor(data.nextCursor);
-    nextCursorRef.current = data.nextCursor;
-    lastSyncAtRef.current = Date.now();
-    return data.nextCursor;
+    try {
+      const data = await api.getMedia(cursor, s);
+      if (gen !== listGenRef.current) return null;
+      if (cursor) {
+        setItems(prev => [...prev, ...data.items]);
+      } else {
+        setItems(data.items);
+        setPrevCursor(null);
+        windowAnchorRef.current = null;
+        setLoadError(false);
+      }
+      setLoadMoreError(false);
+      setNextCursor(data.nextCursor);
+      nextCursorRef.current = data.nextCursor;
+      lastSyncAtRef.current = Date.now();
+      return data.nextCursor;
+    } catch {
+      if (gen !== listGenRef.current) return null;
+      if (cursor) {
+        setLoadMoreError(true);
+      } else if (!opts?.silent) {
+        setLoadError(true);
+      } else {
+        showToast('목록을 새로고침하지 못했어요');
+      }
+      return null;
+    }
   }, [sort]);
 
   // 전체 미디어 날짜(달) — 날짜 이동 달력이 '아직 안 불러온 과거 달'도 보여주도록
@@ -135,9 +158,13 @@ export default function Gallery({ user, onLogout }: Props) {
       setNextCursor(data.nextCursor);
       nextCursorRef.current = data.nextCursor;
       setPrevCursor(data.items.length ? `${data.items[0].createdAt}|${data.items[0].id}` : null);
+      setLoadError(false);
+      setLoadMoreError(false);
       lastSyncAtRef.current = Date.now();
       requestAnimationFrame(() => { const el = getScrollEl(); if (el) el.scrollTop = 0; });
-    } catch { /* 무시 */ } finally {
+    } catch {
+      showToast('날짜로 이동하지 못했어요');
+    } finally {
       setJumping(false);
     }
     // getScrollEl은 stable이라 deps 생략
@@ -152,7 +179,7 @@ export default function Gallery({ user, onLogout }: Props) {
 
   const handleUploaded = useCallback(() => {
     setPollingActive(true);
-    setTimeout(() => loadMore(null, sort), 1500);
+    setTimeout(() => loadMore(null, sort, { silent: true }), 1500);
   }, [loadMore, sort]);
 
   const uploadQueue = useUploadQueue(handleUploaded);
@@ -193,17 +220,29 @@ export default function Gallery({ user, onLogout }: Props) {
 
   useEffect(() => {
     if (processing.justFinished) {
-      loadMore(null, sort);
+      loadMore(null, sort, { silent: true });
       setPollingActive(false);
     }
   }, [processing.justFinished, loadMore, sort]);
 
+  const handleRetryLoad = useCallback(() => {
+    setLoading(true);
+    setLoadError(false);
+    if (allMedia.length === 0) {
+      api.getMediaIds().then(d => setAllMedia(d.items)).catch(() => {});
+    }
+    if (events.length === 0) {
+      api.getGalleryEvents().then(setEvents).catch(() => {});
+    }
+    loadMore(null, sort).finally(() => setLoading(false));
+  }, [loadMore, sort, allMedia.length, events.length]);
+
   const handleSortChange = useCallback((newSort: SortMode) => {
-    if (newSort === sort) return;
+    if (newSort === sort && !loadError) return;
     setSort(newSort);
     setLoading(true);
     loadMore(null, newSort).finally(() => setLoading(false));
-  }, [sort, loadMore]);
+  }, [sort, loadError, loadMore]);
 
   const loadingMoreRef = useRef(false);
   const handleLoadMore = useCallback(() => {
@@ -248,7 +287,9 @@ export default function Gallery({ user, onLogout }: Props) {
       }
       // 라이트박스가 열려 있으면 보던 사진이 바뀌지 않게 번호를 민다(셔플 재생은 별도 목록이라 제외)
       if (!shuffledItems && fresh.length) setLightboxIndex(i => (i === null ? i : i + fresh.length));
-    }).catch(() => {}).finally(() => { loadingNewerRef.current = false; });
+    }).catch(() => {
+      showToast('이전 사진을 불러오지 못했어요');
+    }).finally(() => { loadingNewerRef.current = false; });
     // getScrollEl은 stable이라 deps 생략
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prevCursor, shuffledItems]);
@@ -391,7 +432,7 @@ export default function Gallery({ user, onLogout }: Props) {
     await refreshList({ edited: { id, createdAt } });
   }, [refreshList]);
 
-  // 다른 앱(땅콩페밀리 등)에서 메타데이터를 고치고 돌아왔을 때 변경분이 있으면 자동 반영
+  // 다른 앱(땅콩패밀리 등)에서 메타데이터를 고치고 돌아왔을 때 변경분이 있으면 자동 반영
   useEffect(() => {
     const checkFresh = () => {
       if (document.visibilityState !== 'visible') return;
@@ -443,6 +484,7 @@ export default function Gallery({ user, onLogout }: Props) {
         Array.from(selectedIds).map(async (id) => {
           const item = items.find(i => i.id === id)!;
           const res = await fetch(api.fileUrl(id, item.filename), { credentials: 'include' });
+          if (!res.ok) throw new Error('fetch failed');
           const blob = await res.blob();
           return new File([blob], item.originalName, { type: item.mimeType });
         })
@@ -451,7 +493,7 @@ export default function Gallery({ user, onLogout }: Props) {
       // 공유 성공 시 기록
       Array.from(selectedIds).forEach(id => api.recordShare(id).catch(() => {}));
     } catch (e: any) {
-      if (e.name !== 'AbortError') console.error('Share failed:', e);
+      if (e?.name !== 'AbortError') showToast('공유하지 못했어요');
     } finally {
       setSharing(false);
     }
@@ -483,18 +525,22 @@ export default function Gallery({ user, onLogout }: Props) {
   }, []);
 
   const startRandomSlideshow = useCallback(async () => {
-    const data = await api.getMediaIds();
-    const arr = data.items;
-    if (arr.length === 0) return;
-    // Fisher-Yates shuffle x3
-    for (let round = 0; round < 3; round++) {
-      for (let i = arr.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [arr[i], arr[j]] = [arr[j], arr[i]];
+    try {
+      const data = await api.getMediaIds();
+      const arr = data.items;
+      if (arr.length === 0) return;
+      // Fisher-Yates shuffle x3
+      for (let round = 0; round < 3; round++) {
+        for (let i = arr.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [arr[i], arr[j]] = [arr[j], arr[i]];
+        }
       }
+      setShuffledItems(arr);
+      setLightboxIndex(0);
+    } catch {
+      showToast('랜덤 재생을 시작하지 못했어요');
     }
-    setShuffledItems(arr);
-    setLightboxIndex(0);
   }, []);
 
   // 선택한 항목만 무한 반복 재생
@@ -539,7 +585,7 @@ export default function Gallery({ user, onLogout }: Props) {
   useBackClose(showAdmin, closeAdmin, 'admin');
   useBackClose(showMenu, closeMenu, 'menu');
 
-  // 페밀리앱에서 들어온 master에게만 '땅콩페밀리로' 돌아가기 제공 (non-master는 페밀리앱 접근 경로 없음)
+  // 패밀리앱에서 들어온 master에게만 '땅콩패밀리로' 돌아가기 제공 (non-master는 패밀리앱 접근 경로 없음)
   const fromFamily = (() => { try { return sessionStorage.getItem('peanut_from_family') === '1'; } catch { return false; } })();
 
   return (
@@ -549,7 +595,7 @@ export default function Gallery({ user, onLogout }: Props) {
           {fromFamily && user.role === 'master' && (
             <button
               onClick={() => { window.location.href = 'https://syngha.synology.me:2290'; }}
-              aria-label="땅콩페밀리로 돌아가기"
+              aria-label="땅콩패밀리로 돌아가기"
               style={{ background: 'none', border: 'none', padding: '4px 6px 4px 0', display: 'flex', alignItems: 'center', color: 'var(--color-text)', cursor: 'pointer' }}
             >
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
@@ -657,43 +703,51 @@ export default function Gallery({ user, onLogout }: Props) {
         </div>
 
         {!loading && (items.length > 0 || sort !== 'recent') && (
-          <div className={styles.sortBar}>
+          <div className={styles.sortBar} role="tablist" aria-label="정렬">
             <button
+              role="tab"
+              aria-selected={sort === 'recent'}
               className={`${styles.sortBtn} ${sort === 'recent' ? styles.sortActive : ''}`}
               onClick={() => handleSortChange('recent')}
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <svg className={styles.sortIcon} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" />
               </svg>
-              {sort === 'recent' && <span>최신순</span>}
+              <span>최신순</span>
             </button>
             <button
+              role="tab"
+              aria-selected={sort === 'likes'}
               className={`${styles.sortBtn} ${sort === 'likes' ? styles.sortActive : ''}`}
               onClick={() => handleSortChange('likes')}
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+              <svg className={styles.sortIcon} width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true">
                 <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
               </svg>
-              {sort === 'likes' && <span>좋아요순</span>}
+              <span>좋아요순</span>
             </button>
             <button
+              role="tab"
+              aria-selected={sort === 'views'}
               className={`${styles.sortBtn} ${sort === 'views' ? styles.sortActive : ''}`}
               onClick={() => handleSortChange('views')}
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <svg className={styles.sortIcon} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                 <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
                 <circle cx="12" cy="12" r="3" />
               </svg>
-              {sort === 'views' && <span>조회순</span>}
+              <span>조회순</span>
             </button>
             <button
+              role="tab"
+              aria-selected={sort === 'favorites'}
               className={`${styles.sortBtn} ${sort === 'favorites' ? styles.sortActive : ''}`}
               onClick={() => handleSortChange('favorites')}
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+              <svg className={styles.sortIcon} width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true">
                 <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
               </svg>
-              {sort === 'favorites' && <span>즐겨찾기</span>}
+              <span>즐겨찾기</span>
             </button>
           </div>
         )}
@@ -734,6 +788,19 @@ export default function Gallery({ user, onLogout }: Props) {
 
         {loading ? (
           <div className={styles.loading}>불러오는 중...</div>
+        ) : loadError ? (
+          <div className="app-error-state" role="alert">
+            <div className="app-error-icon" aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="10" />
+                <line x1="12" y1="8" x2="12" y2="12" />
+                <line x1="12" y1="16" x2="12.01" y2="16" />
+              </svg>
+            </div>
+            <p className="app-error-title">불러오지 못했어요</p>
+            <p className="app-error-desc">잠시 후 다시 시도해 주세요</p>
+            <button type="button" className="app-error-retry" onClick={handleRetryLoad}>다시 시도</button>
+          </div>
         ) : items.length === 0 ? (
           <div className={styles.empty}>
             <p>{sort === 'favorites' ? '즐겨찾기한 사진이 없어요' : '아직 사진이 없어요'}</p>
@@ -745,6 +812,8 @@ export default function Gallery({ user, onLogout }: Props) {
             onItemClick={handleItemClick}
             onLoadMore={handleLoadMore}
             hasMore={!!nextCursor}
+            loadMoreError={loadMoreError}
+            onRetryLoadMore={handleLoadMore}
             onLoadNewer={handleLoadNewer}
             hasNewer={sort === 'recent' && !!prevCursor}
             sort={sort}
@@ -752,7 +821,6 @@ export default function Gallery({ user, onLogout }: Props) {
             selectMode={selectMode}
             selectedIds={selectedIds}
             onLongPress={canShare ? enterSelectMode : undefined}
-           
             isAdmin={user.role === 'master'}
           />
         )}

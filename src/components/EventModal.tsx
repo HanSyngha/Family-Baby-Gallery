@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, type GalleryEvent } from '../api';
 import { useBackClose } from '../hooks/useBackClose';
+import { showToast } from './ui/Toast';
 
 const COLORS = ['#946b2d', '#E8943A', '#C0392B', '#27AE60', '#2980B9', '#8E44AD', '#D88C00', '#E84393'];
 
@@ -29,17 +30,33 @@ export default function EventModal({ date, event, onSaved, onClose, onApply }: P
       if (event) await api.updateGalleryEvent(event.id, input);
       else await api.createGalleryEvent(input);
       onSaved();
-    } catch { setBusy(false); }
+    } catch {
+      showToast('자막을 저장하지 못했어요');
+      setBusy(false);
+    }
   };
   const remove = async () => {
     if (!event || busy || !confirm('이 자막을 삭제할까요?')) return;
     setBusy(true);
-    try { await api.deleteGalleryEvent(event.id); onSaved(); } catch { setBusy(false); }
+    try {
+      await api.deleteGalleryEvent(event.id);
+      onSaved();
+    } catch {
+      showToast('자막을 삭제하지 못했어요');
+      setBusy(false);
+    }
   };
   const apply = async () => {
     if (!event || !onApply || busy) return;
     setBusy(true);
-    try { await onApply(event.id); setApplied(true); } finally { setBusy(false); }
+    try {
+      await onApply(event.id);
+      setApplied(true);
+    } catch {
+      showToast('자막을 적용하지 못했어요');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const box = { fontFamily: 'var(--font-body)' };

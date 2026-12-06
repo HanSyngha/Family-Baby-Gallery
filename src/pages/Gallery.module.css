@@ -305,32 +305,45 @@
   margin: 0 auto;
 }
 
+@media (max-width: 340px) {
+  .main { padding-left: 10px; padding-right: 10px; }
+}
+
 @media (min-width: 640px) {
   .main { padding: 16px 24px 48px; }
 }
 
+/* 4칸 균등 분할, 글씨 항상 표시, 44px 터치 높이 */
 .sortBar {
-  display: flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: stretch;
   gap: 2px;
   padding: 3px;
   background: var(--color-border-light);
   border-radius: 10px;
   margin-bottom: 8px;
+  max-width: 560px;
 }
 
 .sortBtn {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  padding: 8px 12px;
+  gap: 4px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 6px;
   border-radius: 8px;
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
   color: var(--color-text-tertiary);
-  transition: all 0.2s ease;
+  transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.sortIcon {
+  flex-shrink: 0;
 }
 
 .sortBtn:hover {
@@ -341,7 +354,29 @@
   background: var(--color-surface);
   color: var(--color-text);
   box-shadow: var(--shadow-sm);
-  padding: 8px 16px;
+}
+
+@media (max-width: 400px) {
+  .sortBtn {
+    font-size: 12.5px;
+    gap: 3px;
+    padding: 0 3px;
+  }
+  .sortIcon {
+    width: 13px;
+    height: 13px;
+  }
+}
+
+/* 좁은 폭(280~350px): 아이콘부터 숨기고 글씨는 최소 12px·한 줄 유지 */
+@media (max-width: 350px) {
+  .sortBtn {
+    font-size: 12px;
+    padding: 0 2px;
+  }
+  .sortIcon {
+    display: none;
+  }
 }
 
 .loading,

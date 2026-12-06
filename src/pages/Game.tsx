@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { api, type User } from '../api';
 import { useBackClose } from '../hooks/useBackClose';
+import { showToast } from '../components/ui/Toast';
 import {
   newGame, act, ACTIONS, TOTAL_DAYS, SLOTS, SLOT_LABEL,
   chapterOf, scriptEventOf, currentSlot, gradeOf,
@@ -22,11 +23,13 @@ const GAUGES = [
 export default function Game({ user, onClose }: Props) {
   const [state, setState] = useState<GameState | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [tab, setTab] = useState<Tab>('play');
   const [openCat, setOpenCat] = useState<Category | null>(null);
   const [dayMedia, setDayMedia] = useState<any>(null);
   const [dayEnd, setDayEnd] = useState<{ day: number; unlocked: boolean } | null>(null);
   const [rank, setRank] = useState<any>(null);
+  const [rankError, setRankError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [flash, setFlash] = useState<{ kind: 'ok' | 'fail'; text: string; n: number } | null>(null);
   const [teacher, setTeacher] = useState<string | null>(null);
@@ -35,9 +38,12 @@ export default function Game({ user, onClose }: Props) {
   const prevDay = useRef(1);
 
   // ── 세이브 불러오기 ────────────────────────────────────────────────────
-  useEffect(() => {
+  const loadSave = useCallback(() => {
+    setLoading(true);
+    setLoadError(false);
     api.getGameSave()
       .then(r => {
+        setLoadError(false);
         if (!r.save) { setState(null); return; }
         const st = normalizeState(r.save.state);   // 구버전 세이브 필드 보정
         // 이어하기로 들어올 때 '하루 끝' 시트가 헛뜨지 않게 기준일을 세이브에 맞춘다.
@@ -45,9 +51,13 @@ export default function Game({ user, onClose }: Props) {
         prevDay.current = st.day;
         setState(st);
       })
-      .catch(() => setState(null))
+      .catch(() => { setLoadError(true); })
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    loadSave();
+  }, [loadSave]);
 
   // ── 자동 저장 (턴마다, 디바운스) ───────────────────────────────────────
   const persist = useCallback((s: GameState) => {
@@ -104,13 +114,24 @@ export default function Game({ user, onClose }: Props) {
 
   const restart = useCallback(async () => {
     if (!confirm('지금까지 키운 기록이 사라집니다. 처음부터 다시 키울까요?')) return;
-    await api.resetGameSave().catch(() => {});
-    start();
+    try {
+      await api.resetGameSave();
+      start();
+    } catch {
+      showToast('기록을 초기화하지 못했어요');
+    }
   }, [start]);
 
+  const loadRank = useCallback(() => {
+    setRankError(false);
+    api.getGameLeaderboard()
+      .then(d => { setRank(d); setRankError(false); })
+      .catch(() => { setRankError(true); });
+  }, []);
+
   useEffect(() => {
-    if (tab === 'rank') api.getGameLeaderboard().then(setRank).catch(() => {});
-  }, [tab]);
+    if (tab === 'rank') loadRank();
+  }, [tab, loadRank]);
 
   useBackClose(openCat !== null, () => setOpenCat(null), 'game-action');
   useBackClose(teacher !== null, () => setTeacher(null), 'game-teacher');
@@ -119,6 +140,28 @@ export default function Game({ user, onClose }: Props) {
   // ── 화면 ───────────────────────────────────────────────────────────────
   if (loading) {
     return <div className={styles.overlay}><div className={styles.center}><div className={styles.spinner} /></div></div>;
+  }
+
+  if (loadError) {
+    return (
+      <div className={styles.overlay}>
+        <div className={styles.intro}>
+          <button className={styles.closeBtn} onClick={onClose} aria-label="닫기">✕</button>
+          <div className="app-error-state" role="alert">
+            <div className="app-error-icon" aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="10" />
+                <line x1="12" y1="8" x2="12" y2="12" />
+                <line x1="12" y1="16" x2="12.01" y2="16" />
+              </svg>
+            </div>
+            <p className="app-error-title">불러오지 못했어요</p>
+            <p className="app-error-desc">잠시 후 다시 시도해 주세요</p>
+            <button type="button" className="app-error-retry" onClick={loadSave}>다시 시도</button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   if (!state) {
@@ -246,7 +289,12 @@ export default function Game({ user, onClose }: Props) {
 
       {tab === 'rank' && (
         <div className={styles.body}>
-          {!rank ? <div className={styles.spinner} /> : (
+          {rankError ? (
+            <div className="app-error-state" role="alert">
+              <p className="app-error-title">랭킹을 불러오지 못했어요</p>
+              <button type="button" className="app-error-retry" onClick={loadRank}>다시 시도</button>
+            </div>
+          ) : !rank ? <div className={styles.spinner} /> : (
             ([['album', '📷 앨범 수집', 'albumCount'], ['score', '⭐ 육아 점수', 'score'], ['streak', '⚡ 최장 무사고', 'bestStreak']] as const)
               .map(([k, title, field]) => (
                 <div key={k} className={styles.rankBlock}>

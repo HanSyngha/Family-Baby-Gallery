@@ -92,7 +92,7 @@ export default function UploadModal({ uploadQueue, onClose }: Props) {
                       </div>
                     )}
                     {f.status === 'done' && <span className={styles.done}>완료</span>}
-                    {f.status === 'shared' && <span className={styles.shared} title="땅콩페밀리에 있는 원본을 이곳에 공유했어요">공유</span>}
+                    {f.status === 'shared' && <span className={styles.shared} title="땅콩패밀리에 있는 원본을 이곳에 공유했어요">공유</span>}
                     {f.status === 'duplicate' && <span className={styles.duplicate}>중복</span>}
                     {f.status === 'error' && (
                       <span className={styles.errorWrap}>

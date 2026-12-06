@@ -213,7 +213,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS device_sessions (
 )`);
 try { db.exec('CREATE INDEX IF NOT EXISTS idx_device_sessions_user ON device_sessions(userId)'); } catch {}
 
-// 땅콩페밀리 DB 연결 (볼륨 마운트 시)
+// 땅콩패밀리 DB 연결 (볼륨 마운트 시)
 const FAMILY_DATA_DIR = process.env.FAMILY_DATA_DIR || '';
 let familyDb: InstanceType<typeof Database> | null = null;
 
@@ -223,7 +223,7 @@ if (FAMILY_DATA_DIR) {
     familyDb = new Database(familyDbPath);
     familyDb.pragma('journal_mode = WAL');
     familyDb.pragma('busy_timeout = 10000');
-    console.log('[DB] Connected to peanut-family.db (땅콩페밀리)');
+    console.log('[DB] Connected to peanut-family.db (땅콩패밀리)');
   }
 }
 

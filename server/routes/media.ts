@@ -63,7 +63,7 @@ function resolveDataDir(source: string | null): string {
     : DATA_DIR;
 }
 
-// 땅콩페밀리에 이미 있는 원본이면 파일을 새로 저장하지 않고, 그 원본을 가리키는 행(source='family')만 만든다.
+// 땅콩패밀리에 이미 있는 원본이면 파일을 새로 저장하지 않고, 그 원본을 가리키는 행(source='family')만 만든다.
 // 원본은 하나, 공유 범위만 넓힌다 — 가족 앱 copy-to-peanut과 같은 방식.
 // 땅콩땅콩은 공유 사다리에서 땅땅&콩콩보다 넓으므로, 가족 앱 개인공간에만 있던 사진이면 공유로 함께 올린다.
 //
@@ -284,7 +284,7 @@ export function registerMediaRoutes(app: FastifyInstance) {
     if (!hash) return { duplicate: false };
     const existing = db.prepare('SELECT id FROM media WHERE hash = ?').get(hash) as any;
     if (existing || hasPendingHash(hash)) return { duplicate: true, existingId: existing?.id ?? null };
-    // 땅콩페밀리에 이미 있는 원본이면 파일을 다시 받지 않고 여기에 공유로 건다.
+    // 땅콩패밀리에 이미 있는 원본이면 파일을 다시 받지 않고 여기에 공유로 건다.
     const r = shareFromFamily(hash, (request as any).user.userId, false);
     if (r?.result === 'shared') return { duplicate: true, shared: true, existingId: r.id };
     return { duplicate: false, existingId: null };
@@ -397,7 +397,7 @@ export function registerMediaRoutes(app: FastifyInstance) {
       if (existing || hasPendingHash(body.hash)) {
         return { ok: true, duplicate: true, existingId: existing?.id ?? null };
       }
-      // 땅콩페밀리에 이미 있는 원본이면 파일을 받지 않고 공유로 건다('upload'면 받아서 complete에서 확인).
+      // 땅콩패밀리에 이미 있는 원본이면 파일을 받지 않고 공유로 건다('upload'면 받아서 complete에서 확인).
       const r = shareFromFamily(body.hash, (request as any).user.userId, false);
       if (r?.result === 'shared') return { ok: true, duplicate: true, shared: true, existingId: r.id };
     }
@@ -569,7 +569,7 @@ export function registerMediaRoutes(app: FastifyInstance) {
       db.prepare('UPDATE media SET createdAt = ? WHERE id = ? OR filename = ?').run(fullDate, mediaId, media.filename);
     }
 
-    // 같은 원본(hash/filename)을 땅콩페밀리 DB에도 동기화
+    // 같은 원본(hash/filename)을 땅콩패밀리 DB에도 동기화
     // (Peanut World는 peanut-family.db를 직접 읽으므로 3개 앱 모두 자동 반영됨)
     if (familyDb) {
       try {

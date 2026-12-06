@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { showToast } from '../components/ui/Toast';
 
 type PushState = 'loading' | 'unsupported' | 'denied' | 'on' | 'off';
 
@@ -19,23 +20,33 @@ export function usePushNotification(isLoggedIn: boolean) {
 
     if (state === 'on') {
       // 구독 해제
-      const reg = await navigator.serviceWorker.ready;
-      const sub = await reg.pushManager.getSubscription();
-      if (sub) {
-        await fetch('/api/push/unsubscribe', {
-          method: 'POST', credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ endpoint: sub.endpoint }),
-        });
-        await sub.unsubscribe();
+      try {
+        const reg = await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.getSubscription();
+        if (sub) {
+          const res = await fetch('/api/push/unsubscribe', {
+            method: 'POST', credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ endpoint: sub.endpoint }),
+          });
+          if (!res.ok) throw new Error('unsubscribe failed');
+          await sub.unsubscribe();
+        }
+        setState('off');
+      } catch {
+        showToast('알림을 끄지 못했어요');
       }
-      setState('off');
     } else {
       // 구독
       try {
         const reg = await navigator.serviceWorker.register('/sw.js');
-        const { key } = await fetch('/api/push/vapid-key').then(r => r.json());
-        if (!key) return;
+        const keyRes = await fetch('/api/push/vapid-key');
+        if (!keyRes.ok) throw new Error('vapid failed');
+        const { key } = await keyRes.json();
+        if (!key) {
+          showToast('알림 설정을 불러오지 못했어요');
+          return;
+        }
 
         const permission = await Notification.requestPermission();
         if (permission !== 'granted') { setState('denied'); return; }
@@ -45,7 +56,7 @@ export function usePushNotification(isLoggedIn: boolean) {
           applicationServerKey: urlBase64ToUint8Array(key) as BufferSource,
         });
 
-        await fetch('/api/push/subscribe', {
+        const subRes = await fetch('/api/push/subscribe', {
           method: 'POST', credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -56,9 +67,10 @@ export function usePushNotification(isLoggedIn: boolean) {
             },
           }),
         });
+        if (!subRes.ok) throw new Error('subscribe failed');
         setState('on');
-      } catch (err) {
-        console.warn('Push subscribe failed:', err);
+      } catch {
+        showToast('알림을 켜지 못했어요');
       }
     }
   }, [state]);

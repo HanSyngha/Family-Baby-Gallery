@@ -135,6 +135,220 @@ input, textarea {
 }
 
 /* ============================================================
+   공용 토스트 · 연결/불러오기 오류 상태
+   ============================================================ */
+
+@keyframes appToastIn {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.app-toast-wrap {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 20px);
+  z-index: 3000;
+  display: flex;
+  justify-content: center;
+  padding: 0 16px;
+  pointer-events: none;
+}
+
+.app-toast {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(420px, 100%);
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: rgba(44, 32, 19, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: #fff;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: left;
+  word-break: keep-all;
+  box-shadow: var(--shadow-xl);
+  animation: appToastIn var(--dur-fast) var(--ease-out);
+}
+
+.app-toast-icon {
+  flex-shrink: 0;
+  color: #FF8A80;
+}
+
+.app-status-screen {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  background: var(--color-bg);
+}
+
+.app-status-card {
+  width: 100%;
+  max-width: 360px;
+  padding: 32px 24px;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-light);
+  box-shadow: var(--shadow-lg);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.app-status-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--color-primary-bg);
+  color: var(--color-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+
+.app-status-icon-danger {
+  background: rgba(201, 60, 60, 0.1);
+  color: var(--color-danger);
+}
+
+.app-status-title {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--color-text);
+  letter-spacing: -0.02em;
+  word-break: keep-all;
+}
+
+.app-status-desc {
+  font-size: 13.5px;
+  color: var(--color-text-secondary);
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
+.app-status-btn {
+  margin-top: 8px;
+  min-height: 44px;
+  padding: 10px 24px;
+  border-radius: var(--radius);
+  background: var(--color-primary);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  transition: opacity var(--dur-fast), transform var(--dur-instant);
+}
+
+.app-status-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.app-status-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.app-error-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+  padding: 80px 20px;
+}
+
+.app-error-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--color-primary-bg);
+  color: var(--color-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.app-error-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--color-text);
+  word-break: keep-all;
+}
+
+.app-error-desc {
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  word-break: keep-all;
+}
+
+.app-error-btn {
+  margin-top: 6px;
+  min-height: 44px;
+  padding: 10px 24px;
+  border-radius: 12px;
+  background: var(--color-primary);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  transition: transform var(--dur-instant);
+}
+
+.app-error-btn:active {
+  transform: scale(0.97);
+}
+
+.app-loadmore-error {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 14px 16px;
+  margin: 12px auto 4px;
+  max-width: 360px;
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-light);
+  font-size: 13.5px;
+  color: var(--color-text-secondary);
+}
+
+.app-loadmore-btn {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--radius-sm);
+  background: var(--color-primary-bg);
+  color: var(--color-primary);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.app-loadmore-btn:active {
+  transform: scale(0.97);
+}
+
+@media (max-width: 320px) {
+  .app-toast-wrap { padding: 0 10px; }
+  .app-toast { font-size: 12.5px; padding: 9px 13px; }
+  .app-status-card { padding: 24px 16px; }
+  .app-status-title { font-size: 16px; }
+}
+
+/* ============================================================
    Reduced Motion — 접근성 + 저사양 기기
    ============================================================ */
 

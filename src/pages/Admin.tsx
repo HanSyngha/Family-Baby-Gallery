@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { api, type User } from '../api';
+import { showToast } from '../components/ui/Toast';
 import styles from './Admin.module.css';
 
 interface AdminUser {
@@ -25,22 +26,43 @@ interface Props {
 export default function Admin({ user, onBack }: Props) {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
-  useEffect(() => {
-    api.getUsers().then((data) => {
-      setUsers(data as unknown as AdminUser[]);
-    }).finally(() => setLoading(false));
+  const loadUsers = useCallback(() => {
+    setLoading(true);
+    setLoadError(false);
+    api.getUsers()
+      .then((data) => {
+        setUsers(data as unknown as AdminUser[]);
+        setLoadError(false);
+      })
+      .catch(() => {
+        setLoadError(true);
+      })
+      .finally(() => setLoading(false));
   }, []);
 
+  useEffect(() => {
+    loadUsers();
+  }, [loadUsers]);
+
   const handleBan = useCallback(async (id: number, banned: boolean) => {
-    await api.banUser(id, banned);
-    setUsers(prev => prev.map(u => u.id === id ? { ...u, banned: banned ? 1 : 0 } : u));
+    try {
+      await api.banUser(id, banned);
+      setUsers(prev => prev.map(u => u.id === id ? { ...u, banned: banned ? 1 : 0 } : u));
+    } catch {
+      showToast(banned ? '차단하지 못했어요' : '차단을 해제하지 못했어요');
+    }
   }, []);
 
   const handleDelete = useCallback(async (id: number, name: string) => {
     if (!confirm(`'${name}' 사용자를 삭제할까요? 업로드한 미디어는 유지됩니다.`)) return;
-    await api.deleteUser(id);
-    setUsers(prev => prev.filter(u => u.id !== id));
+    try {
+      await api.deleteUser(id);
+      setUsers(prev => prev.filter(u => u.id !== id));
+    } catch {
+      showToast('사용자를 삭제하지 못했어요');
+    }
   }, []);
 
   if (user.role !== 'master') return null;
@@ -59,6 +81,19 @@ export default function Admin({ user, onBack }: Props) {
       <main className={styles.main}>
         {loading ? (
           <div className={styles.loading}>불러오는 중...</div>
+        ) : loadError ? (
+          <div className="app-error-state" role="alert">
+            <div className="app-error-icon" aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="10" />
+                <line x1="12" y1="8" x2="12" y2="12" />
+                <line x1="12" y1="16" x2="12.01" y2="16" />
+              </svg>
+            </div>
+            <p className="app-error-title">불러오지 못했어요</p>
+            <p className="app-error-desc">잠시 후 다시 시도해 주세요</p>
+            <button type="button" className="app-error-retry" onClick={loadUsers}>다시 시도</button>
+          </div>
         ) : (
           <div className={styles.userList}>
             {users.map(u => (

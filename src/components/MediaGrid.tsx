@@ -9,6 +9,8 @@ interface Props {
   onItemClick: (index: number) => void;
   onLoadMore: () => void;
   hasMore: boolean;
+  loadMoreError?: boolean;
+  onRetryLoadMore?: () => void;
   onLoadNewer?: () => void; // 날짜 점프 후 맨 위 근처에서 더 최근 것 불러오기
   hasNewer?: boolean;
   sort?: string;
@@ -43,7 +45,7 @@ interface DateGroup {
   items: { item: MediaItem; globalIndex: number }[];
 }
 
-export default function MediaGrid({ items, onItemClick, onLoadMore, hasMore, onLoadNewer, hasNewer, sort, columns, selectMode, selectedIds, onLongPress, isAdmin }: Props) {
+export default function MediaGrid({ items, onItemClick, onLoadMore, hasMore, loadMoreError, onRetryLoadMore, onLoadNewer, hasNewer, sort, columns, selectMode, selectedIds, onLongPress, isAdmin }: Props) {
   const sentinelRef = useRef<HTMLDivElement>(null);
   const topSentinelRef = useRef<HTMLDivElement>(null);
 
@@ -99,13 +101,13 @@ export default function MediaGrid({ items, onItemClick, onLoadMore, hasMore, onL
   loadMoreRef.current = onLoadMore;
 
   useEffect(() => {
-    if (!hasMore || !sentinelRef.current) return;
+    if (!hasMore || loadMoreError || !sentinelRef.current) return;
     const obs = new IntersectionObserver(([e]) => {
       if (e.isIntersecting) loadMoreRef.current();
     }, { rootMargin: '400px' });
     obs.observe(sentinelRef.current);
     return () => obs.disconnect();
-  }, [hasMore, items.length]);
+  }, [hasMore, loadMoreError, items.length]);
 
   const loadNewerRef = useRef(onLoadNewer);
   loadNewerRef.current = onLoadNewer;
@@ -143,6 +145,17 @@ export default function MediaGrid({ items, onItemClick, onLoadMore, hasMore, onL
     />
   );
 
+  const loadMoreFooter = loadMoreError ? (
+    <div className="app-loadmore-error" role="alert">
+      <span>더 불러오지 못했어요</span>
+      <button type="button" className="app-loadmore-btn" onClick={onRetryLoadMore ?? onLoadMore}>
+        다시 시도
+      </button>
+    </div>
+  ) : hasMore ? (
+    <div ref={sentinelRef} className={styles.sentinel} />
+  ) : null;
+
   // 좋아요순/조회순/즐겨찾기: 날짜 그룹 없이 flat 그리드
   if (sort && sort !== 'recent') {
     return (
@@ -150,6 +163,7 @@ export default function MediaGrid({ items, onItemClick, onLoadMore, hasMore, onL
         <div className={styles.grid} style={gridStyle}>
           {items.map((item, idx) => renderCard(item, idx, idx))}
         </div>
+        {loadMoreFooter}
       </div>
     );
   }
@@ -192,7 +206,7 @@ export default function MediaGrid({ items, onItemClick, onLoadMore, hasMore, onL
           </section>
         );
       })}
-      {hasMore && <div ref={sentinelRef} className={styles.sentinel} />}
+      {loadMoreFooter}
       {isAdmin && editDate && (
         <EventModal
           date={editDate}

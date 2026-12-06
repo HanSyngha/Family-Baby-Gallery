@@ -4,7 +4,19 @@ const BASE = '/api';
 // 썸네일·파생본을 같은 파일명으로 다시 만들었을 때만 이 값을 올려 모든 기기가 새로 받게 한다.
 const MEDIA_CV = '1';
 const IS_PWA = typeof window !== 'undefined' && window.matchMedia('(display-mode: standalone)').matches;
-let refreshPromise: Promise<boolean> | null = null;
+type RefreshResult = 'ok' | 'unauthorized' | 'error';
+let refreshPromise: Promise<RefreshResult> | null = null;
+
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
 
 function buildFetchOptions(fetchOptions?: RequestInit): RequestInit {
   return {
@@ -19,11 +31,15 @@ function buildFetchOptions(fetchOptions?: RequestInit): RequestInit {
 }
 
 // access 만료(401) 시 refresh 쿠키로 한 번 갱신 후 재시도. 동시 다발 401은 갱신 1회로 합친다.
-async function refreshSession(): Promise<boolean> {
+async function refreshSession(): Promise<RefreshResult> {
   if (!refreshPromise) {
     refreshPromise = fetch(BASE + '/auth/refresh', buildFetchOptions({ method: 'POST' }))
-      .then((res) => res.ok)
-      .catch(() => false)
+      .then((res): RefreshResult => {
+        if (res.ok) return 'ok';
+        if (res.status === 401 || res.status === 403) return 'unauthorized';
+        return 'error';
+      })
+      .catch((): RefreshResult => 'error')
       .finally(() => { refreshPromise = null; });
   }
   return refreshPromise;
@@ -34,17 +50,21 @@ async function request<T>(url: string, options?: RequestInit & { skipAuthRedirec
   let res = await fetch(BASE + url, buildFetchOptions(fetchOptions));
   if (res.status === 401 && url !== '/auth/refresh' && url !== '/auth/logout') {
     const refreshed = await refreshSession();
-    if (refreshed) res = await fetch(BASE + url, buildFetchOptions(fetchOptions));
+    if (refreshed === 'ok') {
+      res = await fetch(BASE + url, buildFetchOptions(fetchOptions));
+    } else if (refreshed === 'error') {
+      throw new ApiError('서버에 연결할 수 없어요', 0);
+    }
   }
   if (res.status === 401) {
     if (!skipAuthRedirect && !window.location.pathname.startsWith('/login')) {
       window.location.href = '/login';
     }
-    throw new Error('Unauthorized');
+    throw new ApiError('Unauthorized', 401);
   }
   if (!res.ok) {
-    const data = await res.json().catch(() => ({}));
-    throw new Error((data as any).error || res.statusText);
+    const data = await res.json().catch(() => ({})) as any;
+    throw new ApiError(data.error || res.statusText || `HTTP ${res.status}`, res.status, data.code);
   }
   return res.json();
 }
@@ -181,7 +201,7 @@ export const api = {
       return attempt().then(async (res) => {
         if (res.status === 401) {
           const refreshed = await refreshSession();
-          if (refreshed) return attempt();
+          if (refreshed === 'ok') return attempt();
         }
         return res;
       });
@@ -324,7 +344,7 @@ export const api = {
   },
 
   checkDuplicate: (hash: string) =>
-    // shared: 땅콩페밀리에 이미 있는 원본이라 서버가 파일 없이 여기에 공유로 걸었다
+    // shared: 땅콩패밀리에 이미 있는 원본이라 서버가 파일 없이 여기에 공유로 걸었다
     request<{ duplicate: boolean; shared?: boolean; existingId: number | null }>('/media/check-duplicate', {
       method: 'POST',
       body: JSON.stringify({ hash }),

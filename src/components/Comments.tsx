@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { api, type Comment as CommentType, type User } from '../api';
+import { showToast } from './ui/Toast';
 import styles from './Comments.module.css';
 
 interface Props {
@@ -24,6 +25,8 @@ const COMMENT_POLL_MS = 5000;
 export default function Comments({ mediaId, user, onCountChange }: Props) {
   const [comments, setComments] = useState<CommentType[]>([]);
   const [loadedMediaId, setLoadedMediaId] = useState<number | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [text, setText] = useState('');
   const [replyTo, setReplyTo] = useState<number | null>(null);
   const [replyText, setReplyText] = useState('');
@@ -35,11 +38,30 @@ export default function Comments({ mediaId, user, onCountChange }: Props) {
   const onCountChangeRef = useRef(onCountChange);
   onCountChangeRef.current = onCountChange;
   const lastReportedRef = useRef<{ mediaId: number; count: number } | null>(null);
+  const loadedMediaIdRef = useRef<number | null>(null);
+  loadedMediaIdRef.current = loadedMediaId;
+
+  const fetchComments = useCallback(() => {
+    const seen = localEdits.current;
+    return api.getComments(mediaId)
+      .then(c => {
+        if (seen !== localEdits.current) return;
+        setComments(prev => (JSON.stringify(prev) === JSON.stringify(c) ? prev : c));
+        setLoadedMediaId(mediaId);
+        setLoadError(false);
+      })
+      .catch(() => {
+        if (loadedMediaIdRef.current !== mediaId) {
+          setLoadError(true);
+        }
+      });
+  }, [mediaId]);
 
   useEffect(() => {
     let alive = true;
     setComments([]);
     setLoadedMediaId(null);
+    setLoadError(false);
     setReplyTo(null);
     setEditId(null);
     lastReportedRef.current = null;
@@ -52,8 +74,13 @@ export default function Comments({ mediaId, user, onCountChange }: Props) {
           if (!alive || seen !== localEdits.current) return;
           setComments(prev => (JSON.stringify(prev) === JSON.stringify(c) ? prev : c));
           setLoadedMediaId(mediaId);
+          setLoadError(false);
         })
-        .catch(() => {});
+        .catch(() => {
+          if (alive && loadedMediaIdRef.current !== mediaId) {
+            setLoadError(true);
+          }
+        });
     };
     load();
     const timer = setInterval(load, COMMENT_POLL_MS);
@@ -74,39 +101,69 @@ export default function Comments({ mediaId, user, onCountChange }: Props) {
   }, [mediaId, loadedMediaId, comments.length]);
 
   const submit = useCallback(async () => {
-    if (!text.trim()) return;
-    const c = await api.addComment(mediaId, text.trim());
-    localEdits.current++;
-    setComments(prev => [...prev, c]);
-    setLoadedMediaId(mediaId);
-    setText('');
-  }, [mediaId, text]);
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    try {
+      const c = await api.addComment(mediaId, text.trim());
+      localEdits.current++;
+      setComments(prev => [...prev, c]);
+      setLoadedMediaId(mediaId);
+      setLoadError(false);
+      setText('');
+    } catch {
+      showToast('댓글을 등록하지 못했어요');
+    } finally {
+      setBusy(false);
+    }
+  }, [mediaId, text, busy]);
 
   const submitReply = useCallback(async (topId: number) => {
-    if (!replyText.trim()) return;
-    const c = await api.addComment(mediaId, replyText.trim(), topId);
-    localEdits.current++;
-    setComments(prev => [...prev, c]);
-    setLoadedMediaId(mediaId);
-    setReplyText('');
-    setReplyTo(null);
-  }, [mediaId, replyText]);
+    if (!replyText.trim() || busy) return;
+    setBusy(true);
+    try {
+      const c = await api.addComment(mediaId, replyText.trim(), topId);
+      localEdits.current++;
+      setComments(prev => [...prev, c]);
+      setLoadedMediaId(mediaId);
+      setLoadError(false);
+      setReplyText('');
+      setReplyTo(null);
+    } catch {
+      showToast('답글을 등록하지 못했어요');
+    } finally {
+      setBusy(false);
+    }
+  }, [mediaId, replyText, busy]);
 
   const saveEdit = useCallback(async (id: number) => {
-    if (!editText.trim()) return;
-    const updated = await api.editComment(id, editText.trim());
-    localEdits.current++;
-    setComments(prev => prev.map(c => (c.id === id ? updated : c)));
-    setEditId(null);
-    setEditText('');
-  }, [editText]);
+    if (!editText.trim() || busy) return;
+    setBusy(true);
+    try {
+      const updated = await api.editComment(id, editText.trim());
+      localEdits.current++;
+      setComments(prev => prev.map(c => (c.id === id ? updated : c)));
+      setEditId(null);
+      setEditText('');
+    } catch {
+      showToast('댓글을 수정하지 못했어요');
+    } finally {
+      setBusy(false);
+    }
+  }, [editText, busy]);
 
   const remove = useCallback(async (id: number) => {
-    if (!confirm('댓글을 삭제할까요?')) return;
-    await api.deleteComment(id);
-    localEdits.current++;
-    setComments(prev => prev.filter(c => c.id !== id && c.parentId !== id));
-  }, []);
+    if (busy || !confirm('댓글을 삭제할까요?')) return;
+    setBusy(true);
+    try {
+      await api.deleteComment(id);
+      localEdits.current++;
+      setComments(prev => prev.filter(c => c.id !== id && c.parentId !== id));
+    } catch {
+      showToast('댓글을 삭제하지 못했어요');
+    } finally {
+      setBusy(false);
+    }
+  }, [busy]);
 
   const tops = comments.filter(c => !c.parentId);
   const repliesOf = (id: number) => comments.filter(c => c.parentId === id);
@@ -160,7 +217,16 @@ export default function Comments({ mediaId, user, onCountChange }: Props) {
     <div className={styles.comments}>
       <div className={styles.label}>댓글 ({comments.length})</div>
       <div className={styles.list}>
-        {tops.length === 0 && <div className={styles.empty}>첫 댓글을 남겨보세요</div>}
+        {loadError && tops.length === 0 ? (
+          <div className={styles.empty}>
+            <div>댓글을 불러오지 못했어요</div>
+            <button type="button" className="app-loadmore-btn" style={{ marginTop: 8 }} onClick={() => { setLoadError(false); fetchComments(); }}>
+              다시 시도
+            </button>
+          </div>
+        ) : tops.length === 0 && (
+          <div className={styles.empty}>첫 댓글을 남겨보세요</div>
+        )}
         {tops.map(top => {
           const replies = repliesOf(top.id);
           return (

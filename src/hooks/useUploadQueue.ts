@@ -70,7 +70,7 @@ export function useUploadQueue(onUploaded: () => void) {
       .then(async (hash) => {
         // 1. 서버 중복 확인
         const check = await api.checkDuplicate(hash);
-        // 땅콩페밀리에 이미 있는 원본(개인공간 사진 등)이면 서버가 파일 없이 공유로 걸었다
+        // 땅콩패밀리에 이미 있는 원본(개인공간 사진 등)이면 서버가 파일 없이 공유로 걸었다
         if (check.shared) {
           resumeMapRef.current.delete(uid);
           patchByUid(uid, f => ({ ...f, status: 'shared', progress: 100 }));
