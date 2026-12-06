@@ -1,6 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 
-const STORAGE_KEY = 'grid-columns';
+const STORAGE_KEY = 'grid-columns-v2';
 const MIN_COLS = 2;
 const MAX_COLS = 5;
 

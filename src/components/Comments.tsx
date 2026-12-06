@@ -5,6 +5,7 @@ import styles from './Comments.module.css';
 interface Props {
   mediaId: number;
   user: User;
+  onCountChange?: (count: number) => void;
 }
 
 /**
@@ -20,8 +21,9 @@ function revealOnFocus(e: { currentTarget: HTMLElement }) {
 // 사진을 띄워 둔 동안 다른 사람이 단 댓글도 보이도록 다시 불러오는 간격
 const COMMENT_POLL_MS = 5000;
 
-export default function Comments({ mediaId, user }: Props) {
+export default function Comments({ mediaId, user, onCountChange }: Props) {
   const [comments, setComments] = useState<CommentType[]>([]);
+  const [loadedMediaId, setLoadedMediaId] = useState<number | null>(null);
   const [text, setText] = useState('');
   const [replyTo, setReplyTo] = useState<number | null>(null);
   const [replyText, setReplyText] = useState('');
@@ -30,12 +32,17 @@ export default function Comments({ mediaId, user }: Props) {
 
   // 내가 댓글을 달거나 고치면 올린다 — 그 전에 출발한 다시 불러오기 응답이 내 변경을 덮지 않게
   const localEdits = useRef(0);
+  const onCountChangeRef = useRef(onCountChange);
+  onCountChangeRef.current = onCountChange;
+  const lastReportedRef = useRef<{ mediaId: number; count: number } | null>(null);
 
   useEffect(() => {
     let alive = true;
     setComments([]);
+    setLoadedMediaId(null);
     setReplyTo(null);
     setEditId(null);
+    lastReportedRef.current = null;
     // 열린 동안 COMMENT_POLL_MS마다 다시 불러온다. 화면이 가려져 있으면 쉬고, 다시 보이면 바로 불러온다.
     const load = () => {
       if (document.visibilityState !== 'visible') return;
@@ -44,6 +51,7 @@ export default function Comments({ mediaId, user }: Props) {
         .then(c => {
           if (!alive || seen !== localEdits.current) return;
           setComments(prev => (JSON.stringify(prev) === JSON.stringify(c) ? prev : c));
+          setLoadedMediaId(mediaId);
         })
         .catch(() => {});
     };
@@ -57,11 +65,20 @@ export default function Comments({ mediaId, user }: Props) {
     };
   }, [mediaId]);
 
+  useEffect(() => {
+    if (loadedMediaId !== mediaId) return;
+    const prev = lastReportedRef.current;
+    if (prev && prev.mediaId === mediaId && prev.count === comments.length) return;
+    lastReportedRef.current = { mediaId, count: comments.length };
+    onCountChangeRef.current?.(comments.length);
+  }, [mediaId, loadedMediaId, comments.length]);
+
   const submit = useCallback(async () => {
     if (!text.trim()) return;
     const c = await api.addComment(mediaId, text.trim());
     localEdits.current++;
     setComments(prev => [...prev, c]);
+    setLoadedMediaId(mediaId);
     setText('');
   }, [mediaId, text]);
 
@@ -70,6 +87,7 @@ export default function Comments({ mediaId, user }: Props) {
     const c = await api.addComment(mediaId, replyText.trim(), topId);
     localEdits.current++;
     setComments(prev => [...prev, c]);
+    setLoadedMediaId(mediaId);
     setReplyText('');
     setReplyTo(null);
   }, [mediaId, replyText]);

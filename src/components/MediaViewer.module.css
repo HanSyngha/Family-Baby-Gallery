@@ -1,0 +1,1450 @@
+/* ============================================================
+   MediaViewer — 쇼츠형 통합 미디어 뷰어 (사진 + 영상)
+   ============================================================ */
+
+.root {
+  position: fixed;
+  inset: 0;
+  z-index: 2200;
+  height: 100vh;
+  height: 100dvh;
+  background: #000;
+  color: #fff;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  animation: viewerFadeIn 220ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)) both;
+}
+
+@keyframes viewerFadeIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+@keyframes viewerScaleIn {
+  from { opacity: 0; transform: scale(0.96); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* ============================================================
+   세로 스냅 스크롤 트랙
+   ============================================================ */
+
+.track {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow-y: scroll;
+  overflow-x: hidden;
+  overflow-anchor: none;
+  scroll-snap-type: y mandatory;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  touch-action: pan-y;
+  animation: viewerScaleIn 230ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)) backwards;
+}
+
+.track::-webkit-scrollbar {
+  display: none;
+}
+
+.trackLocked {
+  overflow-y: hidden;
+  touch-action: none;
+}
+
+.spacer {
+  width: 100%;
+  pointer-events: none;
+  overflow-anchor: none;
+}
+
+.slide {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+}
+
+.mediaFrame {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+/* 768px 이상: 9:16 기둥 금지 — 오른쪽 버튼 열(88px)을 뺀 전체 영역에 contain */
+@media (min-width: 768px) {
+  .mediaFrame {
+    padding: 12px 88px 12px 16px;
+  }
+}
+
+/* ============================================================
+   사진 슬라이드 (스켈레톤 → 300px 블러 → 고해상도 + 핀치 줌)
+   ============================================================ */
+
+.photoStage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.zoomSurface {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform;
+  transform-origin: center center;
+}
+
+.photoBlur,
+.photoImg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.photoBlur {
+  filter: blur(16px);
+  transform: scale(1.03);
+  opacity: 0.9;
+}
+
+.photoImg {
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+
+.photoReady {
+  opacity: 1;
+}
+
+.mediaSkeleton {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, #0d0d10 30%, #1d1d22 50%, #0d0d10 70%);
+  background-size: 240% 100%;
+  animation: darkShimmer 1.35s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes darkShimmer {
+  from { background-position: 140% 0; }
+  to   { background-position: -140% 0; }
+}
+
+.mediaError {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 20px 24px;
+  border-radius: 16px;
+  background: rgba(24, 24, 28, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.retryBtn {
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: #fff;
+  font-size: 13.5px;
+  font-weight: 700;
+  transition: background 150ms ease, transform 100ms ease;
+}
+
+.retryBtn:active {
+  transform: scale(0.95);
+  background: rgba(255, 255, 255, 0.26);
+}
+
+/* ============================================================
+   영상 슬라이드
+   ============================================================ */
+
+.videoStage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+
+.videoSpinnerWrap {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.videoSpinner {
+  width: 34px;
+  height: 34px;
+  border: 3px solid rgba(255, 255, 255, 0.22);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: viewerSpin 0.8s linear infinite;
+}
+
+@keyframes viewerSpin {
+  to { transform: rotate(360deg); }
+}
+
+.playCenterBadge {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 3;
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.52);
+  border: 1.5px solid rgba(255, 255, 255, 0.3);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 140ms ease;
+}
+
+.playCenterBadge:active {
+  transform: translate(-50%, -50%) scale(0.92);
+}
+
+.videoControls {
+  position: absolute;
+  left: max(12px, env(safe-area-inset-left, 0px));
+  right: 76px;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  pointer-events: none;
+  transition: opacity 200ms var(--ease-out, ease), transform 200ms var(--ease-out, ease);
+}
+
+.videoCtrlBtn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.48);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  transition: transform 100ms ease, background 150ms ease;
+}
+
+.videoCtrlBtn:active {
+  transform: scale(0.94);
+}
+
+.unmuteBtn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #111;
+  font-size: 12.5px;
+  font-weight: 800;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  transition: transform 100ms ease;
+}
+
+.unmuteBtn:active {
+  transform: scale(0.95);
+}
+
+.videoTime {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.9);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+
+.progressHit {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: env(safe-area-inset-bottom, 0px);
+  z-index: 12;
+  height: 22px;
+  display: flex;
+  align-items: flex-end;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.progressTrack {
+  width: 100%;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.24);
+  overflow: hidden;
+}
+
+.progressFill {
+  display: block;
+  height: 100%;
+  background: #fff;
+  transition: width 80ms linear;
+}
+
+/* ============================================================
+   더블탭 하트 터짐 애니메이션
+   ============================================================ */
+
+.heartBurst {
+  position: fixed;
+  z-index: 15;
+  pointer-events: none;
+  color: #FF3B5C;
+  filter: drop-shadow(0 4px 16px rgba(255, 59, 92, 0.55));
+  animation: heartBurstAnim 720ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes heartBurstAnim {
+  0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.35) rotate(-10deg); }
+  22%  { opacity: 1; transform: translate(-50%, -50%) scale(1.25) rotate(6deg); }
+  45%  { opacity: 1; transform: translate(-50%, -50%) scale(1.0) rotate(-3deg); }
+  100% { opacity: 0; transform: translate(-50%, -72%) scale(1.55) rotate(4deg); }
+}
+
+/* ============================================================
+   위쪽 바 (닫기 ✕ + 관리자 공유설정)
+   ============================================================ */
+
+.topBar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 20px max(12px, env(safe-area-inset-left, 0px));
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.62) 0%, rgba(0, 0, 0, 0.22) 60%, rgba(0, 0, 0, 0) 100%);
+  pointer-events: none;
+  transition: opacity 200ms var(--ease-out, ease), transform 200ms var(--ease-out, ease);
+}
+
+.topHidden {
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
+}
+
+.topHidden * {
+  pointer-events: none !important;
+}
+
+.closeBtn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.38);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  transition: transform 100ms ease, background 150ms ease;
+}
+
+.closeBtn:active {
+  transform: scale(0.92);
+  background: rgba(0, 0, 0, 0.58);
+}
+
+.counterPill {
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.shareSettingsBtn {
+  pointer-events: auto;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--color-primary);
+  color: #fff;
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  border: 1.5px solid rgba(255, 255, 255, 0.36);
+  box-shadow: 0 3px 14px rgba(0, 0, 0, 0.45);
+  transition: transform 100ms ease, filter 150ms ease;
+}
+
+.shareSettingsBtn::after {
+  content: '';
+  position: absolute;
+  inset: -4px -2px;
+}
+
+.shareSettingsBtn:active {
+  transform: scale(0.95);
+  filter: brightness(1.08);
+}
+
+/* ============================================================
+   오른쪽 세로 버튼 열 (유튜브 쇼츠 스타일)
+   ============================================================ */
+
+.actions {
+  position: absolute;
+  right: max(8px, env(safe-area-inset-right, 0px));
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 68px;
+  max-height: calc(100% - 76px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  padding: 4px 0;
+  transition: opacity 200ms var(--ease-out, ease), transform 200ms var(--ease-out, ease);
+}
+
+.actions::-webkit-scrollbar {
+  display: none;
+}
+
+.actionsHidden {
+  opacity: 0;
+  transform: translateX(8px);
+  pointer-events: none;
+}
+
+.actionsHidden * {
+  pointer-events: none !important;
+}
+
+@media (min-width: 768px) {
+  .actions {
+    right: max(12px, env(safe-area-inset-right, 0px));
+    width: 72px;
+    gap: 8px;
+  }
+}
+
+.railMeta,
+.railBtn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 100%;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 2px;
+  color: #fff;
+  text-decoration: none;
+  flex-shrink: 0;
+  transition: transform 100ms ease, opacity 150ms ease;
+}
+
+.railBtn:active {
+  transform: scale(0.9);
+}
+
+.railAvatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.94);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-primary);
+  flex-shrink: 0;
+}
+
+.railAvatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.railAvatar span {
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.railIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  color: #fff;
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.72));
+  transition: background 150ms ease, color 150ms ease, transform 150ms ease;
+}
+
+.railIcon svg {
+  display: block;
+}
+
+.railLabel {
+  max-width: 64px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #fff;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9), 0 0 2px rgba(0, 0, 0, 0.75);
+}
+
+.likedBtn .railIcon {
+  color: #FF3B5C;
+  background: rgba(255, 59, 92, 0.22);
+}
+
+.likePop .railIcon svg {
+  animation: railHeartPop 360ms var(--ease-spring, cubic-bezier(0.34, 1.3, 0.64, 1));
+}
+
+@keyframes railHeartPop {
+  0%   { transform: scale(1); }
+  40%  { transform: scale(1.42); }
+  70%  { transform: scale(0.92); }
+  100% { transform: scale(1); }
+}
+
+.favoritedBtn .railIcon {
+  color: #FFD166;
+  background: rgba(255, 209, 102, 0.22);
+}
+
+.slideshowOnBtn .railIcon {
+  color: #fff;
+  background: var(--color-primary);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.45);
+}
+
+@media (max-width: 320px) {
+  .topBar {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  .shareSettingsBtn {
+    height: 36px;
+    padding: 0 11px;
+    font-size: 12.5px;
+  }
+  .actions {
+    right: 4px;
+    width: 54px;
+    gap: 3px;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  }
+  .railAvatar {
+    width: 32px;
+    height: 32px;
+  }
+  .railIcon {
+    width: 34px;
+    height: 34px;
+  }
+  .railLabel {
+    max-width: 52px;
+    font-size: 10.5px;
+  }
+  .videoControls {
+    right: 60px;
+    left: 8px;
+  }
+}
+
+@media (max-height: 660px) {
+  .actions {
+    gap: 2px;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+  .railAvatar {
+    width: 32px;
+    height: 32px;
+  }
+  .railIcon {
+    width: 34px;
+    height: 34px;
+  }
+  .railMeta,
+  .railBtn {
+    gap: 2px;
+  }
+}
+
+/* ============================================================
+   바텀 시트 (댓글 · 더보기 · 공유설정)
+   ============================================================ */
+
+.sheetBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  background: rgba(0, 0, 0, 0.48);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  animation: viewerFadeIn 180ms var(--ease-out, ease);
+}
+
+.sheet {
+  width: 100%;
+  max-width: 520px;
+  max-height: 78vh;
+  max-height: 78dvh;
+  background: var(--color-surface, #fff);
+  color: var(--color-text, #2c2013);
+  border-radius: 20px 20px 0 0;
+  box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.32);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: sheetSlideUp 260ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+@keyframes sheetSlideUp {
+  from { transform: translateY(100%); }
+  to   { transform: translateY(0); }
+}
+
+.sheetHandle {
+  width: 38px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--color-border, #e9e2d6);
+  margin: 8px auto 4px;
+  flex-shrink: 0;
+}
+
+.sheetHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px 10px 18px;
+  border-bottom: 1px solid var(--color-border-light, #f0ece4);
+  flex-shrink: 0;
+}
+
+.sheetTitle {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--color-text, #2c2013);
+  letter-spacing: -0.02em;
+}
+
+.sheetCloseBtn {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-secondary, #8c7e6d);
+  transition: background 150ms ease;
+}
+
+.sheetCloseBtn:active {
+  background: var(--color-bg-warm, #f3ede3);
+}
+
+.commentsSheetBody {
+  flex: 1;
+  min-height: 180px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 16px 0;
+}
+
+.moreSheetBody {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 14px 16px calc(18px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.eventChip {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.infoCard {
+  background: var(--color-bg, #f8f5ef);
+  border: 1px solid var(--color-border-light, #f0ece4);
+  border-radius: 14px;
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.uploaderInfoRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sheetAvatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+  background: var(--color-primary);
+}
+
+.sheetAvatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.uploaderText {
+  flex: 1;
+  min-width: 0;
+}
+
+.uploaderName {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.uploadSub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.editInlineBtn {
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.metaEditForm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-border-light);
+}
+
+.metaInput {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 14px;
+  outline: none;
+}
+
+.metaInput:focus {
+  border-color: var(--color-primary);
+}
+
+.metaEditActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.metaSaveBtn,
+.metaCancelBtn {
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.metaSaveBtn {
+  background: var(--color-primary);
+  color: #fff;
+}
+
+.metaSaveBtn:disabled {
+  opacity: 0.45;
+}
+
+.metaCancelBtn {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+}
+
+.fileMeta {
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+  word-break: break-all;
+}
+
+.peopleCard {
+  background: var(--color-bg, #f8f5ef);
+  border: 1px solid var(--color-border-light, #f0ece4);
+  border-radius: 14px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.peopleRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--color-text);
+  line-height: 1.45;
+}
+
+.peopleIcon {
+  color: var(--color-text-secondary);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.peopleLabel {
+  color: var(--color-text-secondary);
+  font-weight: 700;
+  margin-right: 6px;
+  white-space: nowrap;
+}
+
+.sheetActionRow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border-light);
+  color: var(--color-text);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.sheetDangerBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(201, 60, 60, 0.09);
+  border: 1px solid rgba(201, 60, 60, 0.22);
+  color: var(--color-danger, #c93c3c);
+  font-size: 14.5px;
+  font-weight: 800;
+}
+
+.deleteConfirmBox {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 14px;
+  background: rgba(201, 60, 60, 0.08);
+  border: 1px solid rgba(201, 60, 60, 0.25);
+}
+
+.deleteConfirmText {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--color-danger, #c93c3c);
+  line-height: 1.45;
+}
+
+.deleteConfirmActions {
+  display: flex;
+  gap: 8px;
+}
+
+.deleteConfirmActions button {
+  flex: 1;
+  min-height: 44px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.confirmDangerBtn {
+  background: var(--color-danger, #c93c3c);
+  color: #fff;
+}
+
+.confirmDangerBtn:disabled {
+  opacity: 0.5;
+}
+
+.confirmCancelBtn {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+}
+
+/* 공유 범위 시트 (관리자 전용, family-scope) */
+.scopeList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.scopeRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--color-bg);
+  border: 1.5px solid var(--color-border-light);
+  text-align: left;
+  transition: border-color 180ms ease, background 180ms ease, opacity 180ms ease;
+}
+
+.scopeRowOn {
+  border-color: var(--color-primary);
+  background: var(--color-primary-bg);
+}
+
+.scopeRow:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.scopeIcon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-bg-warm);
+  color: var(--color-text-secondary);
+}
+
+.scopeRowOn .scopeIcon {
+  background: var(--color-primary);
+  color: #fff;
+}
+
+.scopeText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.scopeText strong {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.scopeText span {
+  font-size: 12.5px;
+  color: var(--color-text-secondary);
+  word-break: keep-all;
+}
+
+.scopeSwitch {
+  flex-shrink: 0;
+  position: relative;
+  width: 46px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--color-border);
+  transition: background 180ms ease;
+}
+
+.scopeSwitchKnob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  transition: transform 180ms var(--ease-spring, cubic-bezier(0.34, 1.3, 0.64, 1));
+}
+
+.scopeSwitchOn {
+  background: var(--color-primary);
+}
+
+.scopeSwitchOn .scopeSwitchKnob {
+  transform: translateX(18px);
+}
+
+.scopeEmpty {
+  padding: 20px 12px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--color-text-secondary);
+}
+
+.scopeErr {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(201, 60, 60, 0.08);
+  color: var(--color-danger, #c93c3c);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+@media (max-width: 340px) {
+  .moreSheetBody,
+  .commentsSheetBody {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+}
+
+/* ============================================================
+   첫 실행 넘김 안내 (4중 쉐브론 물결 + 다음 장 빼꼼 미리보기)
+   ============================================================ */
+
+.slidePeekCurrent {
+  z-index: 2;
+  will-change: transform;
+  animation: swipeHintPeekCurrent 1550ms 200ms 2 both;
+}
+
+.slidePeekNext {
+  z-index: 1;
+  will-change: transform;
+  animation: swipeHintPeekNext 1550ms 200ms 2 both;
+}
+
+.slidePeekNext .video {
+  background: transparent;
+}
+
+/* 현재 장: 0% → -14% ease-out → 0% 통과 후 +1.4% 스프링 overshoot → 0% 안착 (약 915ms) */
+@keyframes swipeHintPeekCurrent {
+  0% {
+    transform: translate3d(0, 0, 0);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  23% {
+    transform: translate3d(0, -13.5%, 0);
+    animation-timing-function: ease-in-out;
+  }
+  30% {
+    transform: translate3d(0, -14%, 0);
+    animation-timing-function: cubic-bezier(0.45, 0, 0.75, 0.6);
+  }
+  46% {
+    transform: translate3d(0, 0, 0);
+    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  52% {
+    transform: translate3d(0, 1.4%, 0);
+    animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1);
+  }
+  59%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* 다음 장: 현재 장과 0%→-14%→0% 구간을 동일 곡선으로 동행, 0% 이후 멈춰 scrollHeight 불변 유지 */
+@keyframes swipeHintPeekNext {
+  0% {
+    transform: translate3d(0, 0, 0);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  23% {
+    transform: translate3d(0, -13.5%, 0);
+    animation-timing-function: ease-in-out;
+  }
+  30% {
+    transform: translate3d(0, -14%, 0);
+    animation-timing-function: cubic-bezier(0.45, 0, 0.75, 0.6);
+  }
+  46%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.peekBackdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(22px) brightness(0.55);
+  transform: scale(1.08);
+  pointer-events: none;
+}
+
+.peekEdge {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 22px;
+  z-index: 4;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.34) 0px,
+    rgba(255, 255, 255, 0.09) 2px,
+    rgba(255, 255, 255, 0) 22px
+  );
+  pointer-events: none;
+  animation: swipeHintEdgeFade 1550ms 200ms 2 both;
+}
+
+@keyframes swipeHintEdgeFade {
+  0%,
+  46%,
+  100% {
+    opacity: 0;
+  }
+  10%,
+  34% {
+    opacity: 1;
+  }
+}
+
+.swipeHint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+  z-index: 11;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  animation: swipeHintShell 3600ms ease-out forwards;
+}
+
+.swipeHintAboveVideo {
+  bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+}
+
+@keyframes swipeHintShell {
+  0% {
+    opacity: 0;
+  }
+  7% {
+    opacity: 1;
+  }
+  89% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.swipeHintInner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 9px 16px 7px;
+  border-radius: 18px;
+  background: rgba(0, 0, 0, 0.24);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 4px 22px rgba(0, 0, 0, 0.28);
+}
+
+.swipeHintText {
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+  color: rgba(255, 255, 255, 0.88);
+  text-align: center;
+  white-space: nowrap;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.72);
+}
+
+.swipeHintSub {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  color: rgba(255, 255, 255, 0.68);
+  text-align: center;
+  white-space: nowrap;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+}
+
+.swipeChevrons {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: 2px;
+}
+
+.swipeChevron {
+  display: block;
+  width: 24px;
+  height: 14px;
+  color: rgba(255, 255, 255, 0.88);
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.65)) drop-shadow(0 0 5px rgba(255, 255, 255, 0.28));
+  opacity: 0.14;
+  animation: swipeChevronWave 1550ms ease-in-out 2 both;
+}
+
+.swipeChevron + .swipeChevron {
+  margin-top: -6px;
+}
+
+/* 아래(4번째) → 위(1번째) 차례로 밝아졌다 사라지는 물결 */
+.swipeChevron:nth-child(4) { animation-delay: 200ms; }
+.swipeChevron:nth-child(3) { animation-delay: 315ms; }
+.swipeChevron:nth-child(2) { animation-delay: 430ms; }
+.swipeChevron:nth-child(1) { animation-delay: 545ms; }
+
+@keyframes swipeChevronWave {
+  0% {
+    opacity: 0.12;
+    transform: translate3d(0, 2px, 0);
+  }
+  22% {
+    opacity: 0.92;
+    transform: translate3d(0, -1px, 0);
+  }
+  52% {
+    opacity: 0.16;
+    transform: translate3d(0, -3px, 0);
+  }
+  100% {
+    opacity: 0.12;
+    transform: translate3d(0, 2px, 0);
+  }
+}
+
+@media (max-width: 320px) {
+  .swipeHint {
+    padding: 0 58px 0 8px;
+    bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  }
+  .swipeHintAboveVideo {
+    bottom: calc(70px + env(safe-area-inset-bottom, 0px));
+  }
+  .swipeHintInner {
+    padding: 7px 11px 6px;
+    gap: 4px;
+    max-width: 100%;
+  }
+  .swipeHintText {
+    font-size: 11.5px;
+  }
+  .swipeChevron {
+    width: 20px;
+    height: 12px;
+  }
+  .swipeChevron + .swipeChevron {
+    margin-top: -5px;
+  }
+}
+
+@media (min-width: 768px) {
+  .swipeHint {
+    padding: 0 88px 0 16px;
+    bottom: calc(36px + env(safe-area-inset-bottom, 0px));
+  }
+  .swipeHintAboveVideo {
+    bottom: calc(36px + env(safe-area-inset-bottom, 0px));
+  }
+  .swipeHintInner {
+    padding: 10px 18px 8px;
+  }
+  .swipeHintText {
+    font-size: 13.5px;
+  }
+  .swipeHintSub {
+    font-size: 11.5px;
+  }
+}
+
+@media (min-width: 1440px) {
+  .swipeHint {
+    bottom: calc(44px + env(safe-area-inset-bottom, 0px));
+  }
+  .swipeHintInner {
+    padding: 12px 22px 10px;
+    gap: 6px;
+    border-radius: 20px;
+  }
+  .swipeHintText {
+    font-size: 15px;
+  }
+  .swipeHintSub {
+    font-size: 12.5px;
+  }
+  .swipeChevron {
+    width: 28px;
+    height: 16px;
+  }
+  .swipeChevron + .swipeChevron {
+    margin-top: -7px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slidePeekCurrent,
+  .slidePeekNext {
+    animation: none;
+    transform: none;
+    will-change: auto;
+  }
+  .peekBackdrop,
+  .peekEdge {
+    display: none;
+  }
+  .swipeChevron {
+    animation: none;
+    transform: none;
+  }
+  .swipeChevron:nth-child(4) { opacity: 0.35; }
+  .swipeChevron:nth-child(3) { opacity: 0.55; }
+  .swipeChevron:nth-child(2) { opacity: 0.75; }
+  .swipeChevron:nth-child(1) { opacity: 0.92; }
+}

@@ -7,8 +7,7 @@ import { usePinchColumns } from '../hooks/usePinchColumns';
 import { usePushNotification } from '../hooks/usePushNotification';
 import { useBackClose } from '../hooks/useBackClose';
 import MediaGrid from '../components/MediaGrid';
-import Lightbox from '../components/Lightbox';
-import ShortsViewer from '../components/ShortsViewer';
+import MediaViewer from '../components/MediaViewer';
 import UploadModal from '../components/UploadModal';
 import Admin from './Admin';
 import DateScrubber from '../components/DateScrubber';
@@ -21,7 +20,6 @@ interface Props {
 }
 
 type SortMode = 'recent' | 'likes' | 'views' | 'favorites';
-const SHORTS_LAUNCH_KEY = 'peanut-share:shorts-launch:v1';
 
 // 업로드 복원(#3): viewer(부모님·친척)가 구앱에 올리면 땅콩페밀리 땅땅&콩콩으로 동기화됨.
 // 기본 활성. env VITE_UPLOAD_ENABLED='false'로만 비활성(kill-switch).
@@ -53,8 +51,6 @@ export default function Gallery({ user, onLogout }: Props) {
   const [prevCursor, setPrevCursor] = useState<string | null>(null); // 날짜 점프 후 위(더 최근)로 이어 불러올 커서
   const [loading, setLoading] = useState(true);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
-  const [showShorts, setShowShorts] = useState(false);
-  const [showShortsLaunch, setShowShortsLaunch] = useState(false);
   const [showUpload, setShowUpload] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [showAdmin, setShowAdmin] = useState(false);
@@ -112,17 +108,6 @@ export default function Gallery({ user, onLogout }: Props) {
     api.getMediaIds().then(d => { if (alive) setAllMedia(d.items); }).catch(() => {});
     return () => { alive = false; };
   }, []);
-
-  useEffect(() => {
-    const key = `${SHORTS_LAUNCH_KEY}:user:${user.id}`;
-    try {
-      if (localStorage.getItem(key) === 'seen') return;
-      localStorage.setItem(key, 'seen');
-      setShowShortsLaunch(true);
-    } catch {
-      setShowShortsLaunch(true);
-    }
-  }, [user.id]);
 
   const allMonths = useMemo(() => {
     const set = new Set<string>();
@@ -270,27 +255,50 @@ export default function Gallery({ user, onLogout }: Props) {
 
   const handleDelete = useCallback(async (id: number) => {
     await api.deleteMedia(id);
+    const activeList = shuffledItemsRef.current ?? itemsRef.current;
+    const nextLen = activeList.filter(i => i.id !== id).length;
     setItems(prev => prev.filter(i => i.id !== id));
-    setLightboxIndex(null);
-    setShuffledItems(null);
+    setAllMedia(prev => prev.filter(m => m.id !== id));
+    if (shuffledItemsRef.current) {
+      setShuffledItems(prev => {
+        if (!prev) return null;
+        const filtered = prev.filter(i => i.id !== id);
+        return filtered.length > 0 ? filtered : null;
+      });
+    }
+    if (nextLen === 0) {
+      setLightboxIndex(null);
+      setShuffledItems(null);
+    } else {
+      setLightboxIndex(prev => (prev === null ? null : Math.min(prev, nextLen - 1)));
+    }
   }, []);
 
   const handleLikeToggle = useCallback((id: number, liked: boolean) => {
-    setItems(prev =>
-      prev.map(item =>
-        item.id === id
-          ? { ...item, liked, likeCount: item.likeCount + (liked ? 1 : -1) }
+    const patch = (list: MediaItem[]) =>
+      list.map(item =>
+        item.id === id && item.liked !== liked
+          ? { ...item, liked, likeCount: Math.max(0, item.likeCount + (liked ? 1 : -1)) }
           : item
-      )
-    );
+      );
+    setItems(patch);
+    setShuffledItems(prev => (prev ? (patch(prev as unknown as MediaItem[]) as unknown as typeof prev) : prev));
   }, []);
 
   const handleFavoriteToggle = useCallback((id: number, favorited: boolean) => {
-    setItems(prev =>
-      prev.map(item =>
+    const patch = (list: MediaItem[]) =>
+      list.map(item =>
         item.id === id ? { ...item, favorited } : item
-      )
-    );
+      );
+    setItems(patch);
+    setShuffledItems(prev => (prev ? (patch(prev as unknown as MediaItem[]) as unknown as typeof prev) : prev));
+  }, []);
+
+  const handleCommentCountChange = useCallback((id: number, count: number) => {
+    const patch = (list: MediaItem[]) =>
+      list.map(item => (item.id === id ? { ...item, commentCount: count } : item));
+    setItems(patch);
+    setShuffledItems(prev => (prev ? (patch(prev as unknown as MediaItem[]) as unknown as typeof prev) : prev));
   }, []);
 
   // 서버 기준으로 현재 구간을 다시 불러와 날짜 그룹·사진 순서·스크러버를 즉시 맞춘다.
@@ -387,14 +395,14 @@ export default function Gallery({ user, onLogout }: Props) {
   useEffect(() => {
     const checkFresh = () => {
       if (document.visibilityState !== 'visible') return;
-      if (lightboxIndexRef.current !== null || selectMode || showUpload || showShorts || showAdmin || jumping) return;
+      if (lightboxIndexRef.current !== null || selectMode || showUpload || showAdmin || jumping) return;
       if (itemsRef.current.length > 100) return;
       if (Date.now() - lastSyncAtRef.current < 3000) return;
       refreshList({ onlyIfChanged: true });
     };
     document.addEventListener('visibilitychange', checkFresh);
     return () => document.removeEventListener('visibilitychange', checkFresh);
-  }, [selectMode, showUpload, showShorts, showAdmin, jumping, refreshList]);
+  }, [selectMode, showUpload, showAdmin, jumping, refreshList]);
 
   // 선택 모드
   const enterSelectMode = useCallback((firstId?: number) => {
@@ -522,14 +530,12 @@ export default function Gallery({ user, onLogout }: Props) {
     setShowUpload(false);
   }, []);
 
-  const closeShorts = useCallback(() => setShowShorts(false), []);
   const closeAdmin = useCallback(() => setShowAdmin(false), []);
   const closeMenu = useCallback(() => setShowMenu(false), []);
 
   const lightboxOpen = lightboxIndex !== null && !!((shuffledItems as any) ?? items)[lightboxIndex];
-  useBackClose(lightboxOpen, closeLightbox, 'lightbox');
+  useBackClose(lightboxOpen, closeLightbox, 'viewer');
   useBackClose(showUpload, closeUpload, 'upload');
-  useBackClose(showShorts, closeShorts, 'shorts');
   useBackClose(showAdmin, closeAdmin, 'admin');
   useBackClose(showMenu, closeMenu, 'menu');
 
@@ -563,18 +569,6 @@ export default function Gallery({ user, onLogout }: Props) {
               aria-label="설이 키우기"
             >
               <Icon name="baby" size={16} />
-            </button>
-          )}
-          {!selectMode && items.length > 0 && (
-            <button
-              className={`${styles.selectBtn} ${showShortsLaunch ? styles.shortsLaunchBtn : ''}`}
-              onClick={() => {
-                setShowShortsLaunch(false);
-                setShowShorts(true);
-              }}
-              title="영상 쇼츠"
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="3" width="16" height="18" rx="3" /><path d="m10 9 5 3-5 3V9z" fill="currentColor" stroke="none" /></svg>
             </button>
           )}
           {!selectMode && items.length > 0 && (
@@ -649,28 +643,6 @@ export default function Gallery({ user, onLogout }: Props) {
           <div className={styles.pushBanner}>
             <span>새 사진/영상이 올라오면 알림을 받아보세요</span>
             <button onClick={togglePush} className={styles.pushBannerBtn}>알림 켜기</button>
-          </div>
-        )}
-
-        {showShortsLaunch && (
-          <div className={styles.shortsLaunchBanner}>
-            <div>
-              <strong>신규 기능론칭! (땅땅쇼츠)</strong>
-              <span>영상만 쇼츠처럼 넘겨볼 수 있어요.</span>
-            </div>
-            <div className={styles.shortsLaunchActions}>
-              <button
-                onClick={() => {
-                  setShowShortsLaunch(false);
-                  setShowShorts(true);
-                }}
-              >
-                보기
-              </button>
-              <button className={styles.shortsLaunchClose} onClick={() => setShowShortsLaunch(false)} aria-label="런칭 안내 닫기">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
-              </button>
-            </div>
           </div>
         )}
 
@@ -876,7 +848,7 @@ export default function Gallery({ user, onLogout }: Props) {
       )}
 
       {lightboxIndex !== null && ((shuffledItems as any) ?? items)[lightboxIndex] && (
-        <Lightbox
+        <MediaViewer
           items={(shuffledItems as any) ?? items}
           index={lightboxIndex}
           user={user}
@@ -886,16 +858,10 @@ export default function Gallery({ user, onLogout }: Props) {
           onLikeToggle={handleLikeToggle}
           onFavoriteToggle={handleFavoriteToggle}
           onDateChange={handleDateChange}
+          onCommentCountChange={handleCommentCountChange}
           initialSlideshow={!!shuffledItems}
           hasMore={!shuffledItems && !!nextCursor}
           onLoadMore={handleLoadMore}
-        />
-      )}
-
-      {showShorts && (
-        <ShortsViewer
-          user={user}
-          onClose={() => setShowShorts(false)}
         />
       )}
 
