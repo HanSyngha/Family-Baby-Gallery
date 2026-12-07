@@ -13,6 +13,7 @@ export interface NoteSheetProps {
   date?: string;
   initialNote?: NoteInfo | null;
   subtitle?: string;
+  audienceHint?: string;
   /** MediaViewer처럼 상위에서 useBackClose를 관리하면 false 전달 (기본 true) */
   manageBackClose?: boolean;
   onClose: () => void;
@@ -46,6 +47,7 @@ export default function NoteSheet({
   date,
   initialNote,
   subtitle,
+  audienceHint,
   manageBackClose = true,
   onClose,
   onSaved,
@@ -375,6 +377,10 @@ export default function NoteSheet({
               }
               disabled={saving}
             />
+
+            {kind === 'media' && audienceHint && (
+              <p className="ns-audienceHint">{audienceHint}</p>
+            )}
 
             <div className="ns-metaRow">
               {willDelete ? (

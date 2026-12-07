@@ -748,6 +748,7 @@ export default function MediaViewer({
   const [events, setEvents] = useState<GalleryEvent[]>([]);
   const [detailMap, setDetailMap] = useState<Record<number, MediaItem>>({});
   const [noteMap, setNoteMap] = useState<Record<number, NoteInfo>>({});
+  const [captionExpanded, setCaptionExpanded] = useState(false);
   const [editingDate, setEditingDate] = useState(false);
   const [savingDate, setSavingDate] = useState(false);
   const [dateValue, setDateValue] = useState('');
@@ -1032,9 +1033,10 @@ export default function MediaViewer({
       .finally(() => { detailFetchingRef.current.delete(rawItem.id); });
   }, [rawItem, detailMap]);
 
-  // 관리자 전용: 현재 사진 및 앞뒤 1장의 한 줄 기록 미리 불러오기
+  // 현재 사진 및 앞뒤 1장의 한 줄 기록 미리 불러오기
+  // 관리자(canNote): 기존 /api/notes/media/:id, 비관리자: 읽기 전용 /api/media/:id/caption
   useEffect(() => {
-    if (!canNote || items.length === 0) return;
+    if (items.length === 0) return;
     const indices = [effectiveIndex, effectiveIndex - 1, effectiveIndex + 1];
     for (const idx of indices) {
       if (idx < 0 || idx >= items.length) continue;
@@ -1042,7 +1044,10 @@ export default function MediaViewer({
       if (!targetId) continue;
       if (noteMapRef.current[targetId] !== undefined || noteFetchingRef.current.has(targetId)) continue;
       noteFetchingRef.current.add(targetId);
-      api.getMediaNote(targetId)
+      const req = canNote
+        ? api.getMediaNote(targetId)
+        : api.getMediaCaption(targetId).then((res): NoteInfo => ({ text: res.text }));
+      req
         .then(info => {
           setNoteMap(prev => ({ ...prev, [targetId]: info }));
         })
@@ -1066,6 +1071,7 @@ export default function MediaViewer({
     setEditingDate(false);
     setConfirmDelete(false);
     setIsZoomed(false);
+    setCaptionExpanded(false);
     setSwipeHintMode(null);
     setScope(null);
     setScopeErr(null);
@@ -2108,28 +2114,66 @@ export default function MediaViewer({
           )}
         </div>
 
-        {canNote && (() => {
+        {/* 통합 정보 칸: 사진 한 줄 기록 (관리자: 편집 시트, 비관리자: 글이 있을 때만 읽기 전용·누르면 펼침) */}
+        {(() => {
           const noteInfo = noteMap[activeItem.id];
-          if (noteInfo?.unavailable) return null;
           const noteText = noteInfo?.text ?? null;
-          const waitingForKnownNote = noteInfo === undefined && !!activeItem.hasNote;
+          if (canNote) {
+            if (noteInfo?.unavailable) return null;
+            const waitingForKnownNote = noteInfo === undefined && !!activeItem.hasNote;
+            return (
+              <div className={styles.topInfoBox}>
+                <button
+                  type="button"
+                  className={`${styles.infoRow} ${styles.infoNoteRow} ${
+                    noteText ? styles.infoNoteRowFilled : styles.infoRowEmpty
+                  }`}
+                  onClick={() => setActiveSheet('note')}
+                  aria-label={noteText ? '한 줄 기록 편집' : '한 줄 남기기'}
+                >
+                  <span className={styles.infoNoteIcon} aria-hidden="true">✎</span>
+                  {noteText ? (
+                    <span className={styles.infoNoteText}>{noteText}</span>
+                  ) : waitingForKnownNote ? (
+                    <span className={styles.infoNotePlaceholder}>불러오는 중...</span>
+                  ) : (
+                    <span className={styles.infoNotePlaceholder}>한 줄 남기기</span>
+                  )}
+                </button>
+              </div>
+            );
+          }
+
+          if (!noteText) return null;
           return (
-            <div className={styles.topNoteRow}>
+            <div className={styles.topInfoBox}>
               <button
                 type="button"
-                className={`${styles.topNoteBtn} ${noteText ? styles.topNoteFilled : styles.topNoteEmpty}`}
-                onClick={() => setActiveSheet('note')}
+                className={`${styles.infoRow} ${styles.infoNoteRow} ${styles.infoNoteRowFilled} ${
+                  captionExpanded ? styles.infoNoteRowExpanded : ''
+                }`}
+                onClick={() => setCaptionExpanded(v => !v)}
+                aria-expanded={captionExpanded}
+                aria-label={captionExpanded ? '한 줄 기록 접기' : '한 줄 기록 전체 보기'}
+                onTouchMove={(e) => {
+                  if (captionExpanded && e.currentTarget.scrollHeight > e.currentTarget.clientHeight) {
+                    e.stopPropagation();
+                  }
+                }}
+                onWheel={(e) => {
+                  if (captionExpanded && e.currentTarget.scrollHeight > e.currentTarget.clientHeight) {
+                    e.stopPropagation();
+                  }
+                }}
               >
-                {noteText ? (
-                  <>
-                    <span className={styles.topNoteIcon} aria-hidden="true">✎</span>
-                    <span className={styles.topNoteText}>{noteText}</span>
-                  </>
-                ) : waitingForKnownNote ? (
-                  <span className={styles.topNotePlaceholder}>✎ 불러오는 중...</span>
-                ) : (
-                  <span className={styles.topNotePlaceholder}>✎ 한 줄 남기기</span>
-                )}
+                <span className={styles.infoNoteIcon} aria-hidden="true">✎</span>
+                <span
+                  className={`${styles.infoNoteText} ${
+                    captionExpanded ? styles.infoNoteTextExpanded : ''
+                  }`}
+                >
+                  {noteText}
+                </span>
               </button>
             </div>
           );
@@ -2772,6 +2816,7 @@ export default function MediaViewer({
           mediaId={activeItem.id}
           initialNote={noteMap[activeItem.id]}
           subtitle={dateTimeText || undefined}
+          audienceHint="땅콩땅콩에서 이 사진을 보는 사람에게도 보여요"
           manageBackClose={false}
           onClose={closeSheet}
           onSaved={(saved) => {

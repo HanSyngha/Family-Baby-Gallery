@@ -147,6 +147,23 @@ function saveNoteTx(
 export function registerMediaNoteRoutes(app: FastifyInstance) {
   const gate = { preHandler: [authenticate, requireNotesAdmin] };
 
+  // 사진 한 줄 읽기 전용 공개 (로그인한 친척도 볼 수 있음 — 글자만 반환, 작성자·시각·이력·키 제외)
+  app.get('/api/media/:id/caption', { preHandler: authenticate }, async (request, reply) => {
+    const rawId = (request.params as { id: string }).id;
+    if (!/^[1-9]\d*$/.test(rawId)) return reply.code(404).send({ error: 'Not found' });
+    const mediaId = Number(rawId);
+    const resolved = resolveMediaNoteKey(mediaId, (request as any).user);
+    if (!resolved.found) return reply.code(404).send({ error: 'Not found' });
+    if (!resolved.key) return { text: null };
+
+    const notesDb = getNotesDb();
+    if (!notesDb) return { text: null };
+    const row = notesDb.prepare(
+      'SELECT text FROM media_notes WHERE key = ?',
+    ).get(resolved.key) as { text: string } | undefined;
+    return { text: row?.text ?? null };
+  });
+
   // 사진 한 줄 조회
   app.get('/api/notes/media/:mediaId', gate, async (request, reply) => {
     const mediaId = Number((request.params as { mediaId: string }).mediaId);

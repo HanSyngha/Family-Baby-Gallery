@@ -258,6 +258,16 @@
   min-height: 132px;
 }
 
+/* ── 공개 범위 안내 ──────────────────────────────────────────── */
+
+.ns-audienceHint {
+  margin: -2px 2px 0;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--color-text-secondary, #6B5D4E);
+}
+
 /* ── 메타 줄 (마지막 수정자 · 남은 글자 수) ──────────────────── */
 
 .ns-metaRow {

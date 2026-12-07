@@ -466,6 +466,9 @@ export const api = {
     request<{ ok: boolean }>(`/users/${id}/ban`, { method: 'POST', body: JSON.stringify({ banned }) }),
   deleteUser: (id: number) => request<{ ok: boolean }>(`/users/${id}`, { method: 'DELETE' }),
 
+  // 사진 한 줄 읽기 전용 (비관리자 포함)
+  getMediaCaption: (mediaId: number) => request<{ text: string | null }>(`/media/${mediaId}/caption`),
+
   // 한 줄 기록 (관리자 전용)
   getMediaNote: (mediaId: number) => request<NoteInfo>(`/notes/media/${mediaId}`),
   saveMediaNote: (mediaId: number, text: string, baseUpdatedAt?: string | null) =>
