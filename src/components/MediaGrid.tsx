@@ -200,6 +200,7 @@ export default function MediaGrid({ items, onItemClick, onLoadMore, hasMore, loa
       {hasNewer && <div ref={topSentinelRef} className={styles.sentinel} />}
       {groups.map((group) => {
         const monthId = monthFirstKeys.get(group.dateKey);
+        const noteSummary = canNote && !selectMode ? summarizeStory(dayNotes[group.dateKey]?.text) : null;
         return (
           <section key={group.dateKey} className={styles.section} id={monthId ? `month-${monthId}` : undefined}>
             <span id={`month-${group.dateKey}`} aria-hidden="true" style={{ display: 'block', height: 0 }} />
@@ -217,32 +218,45 @@ export default function MediaGrid({ items, onItemClick, onLoadMore, hasMore, loa
               )}
               <span className={styles.dateCount}>{group.items.length}장</span>
               <span className={styles.dateLine} />
-              {canNote && !selectMode && (() => {
-                const dn = dayNotes[group.dateKey];
-                const summary = summarizeStory(dn?.text);
-                return (
-                  <button
-                    type="button"
-                    className={`${styles.dayNoteBtn} ${summary.hasContent ? styles.dayNoteBtnFilled : ''}`}
-                    onPointerDown={e => e.stopPropagation()}
-                    onClick={e => { e.stopPropagation(); navigate(`/story/${group.dateKey}`); }}
-                    title={summary.preview || '하루 이야기 남기기'}
-                    aria-label={summary.hasContent ? `${group.label} 하루 이야기 보기` : `${group.label} 하루 이야기 남기기`}
-                  >
-                    <svg className={styles.dayNoteIcon} width="13" height="13" viewBox="0 0 24 24" fill={summary.hasContent ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M12 20h9" />
-                      <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
-                    </svg>
-                    {summary.heading && <span className={styles.dayNotePreview}>{summary.heading}</span>}
-                    {summary.photoCount > 0 && (
-                      <span className={styles.dayNotePhotos}>
-                        {summary.heading ? `· 사진 ${summary.photoCount}` : `사진 ${summary.photoCount}`}
-                      </span>
-                    )}
-                  </button>
-                );
-              })()}
+              {noteSummary && !noteSummary.hasContent && (
+                <button
+                  type="button"
+                  className={styles.dayNoteBtn}
+                  onPointerDown={e => e.stopPropagation()}
+                  onClick={e => { e.stopPropagation(); navigate(`/story/${group.dateKey}`); }}
+                  title="하루 이야기 남기기"
+                  aria-label={`${group.label} 하루 이야기 남기기`}
+                >
+                  <svg className={styles.dayNoteIcon} width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M12 20h9" />
+                    <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                  </svg>
+                </button>
+              )}
             </div>
+            {noteSummary?.hasContent && (
+              <div className={styles.dayNoteRow}>
+                <button
+                  type="button"
+                  className={`${styles.dayNoteBtn} ${styles.dayNoteBtnFilled}`}
+                  onPointerDown={e => e.stopPropagation()}
+                  onClick={e => { e.stopPropagation(); navigate(`/story/${group.dateKey}`); }}
+                  title={noteSummary.preview}
+                  aria-label={`${group.label} 하루 이야기 보기`}
+                >
+                  <svg className={styles.dayNoteIcon} width="13" height="13" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M12 20h9" />
+                    <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                  </svg>
+                  {noteSummary.heading && <span className={styles.dayNotePreview}>{noteSummary.heading}</span>}
+                  {noteSummary.photoCount > 0 && (
+                    <span className={styles.dayNotePhotos}>
+                      {noteSummary.heading ? `· 사진 ${noteSummary.photoCount}` : `사진 ${noteSummary.photoCount}`}
+                    </span>
+                  )}
+                </button>
+              </div>
+            )}
             {(() => {
               const cap = captionFor(group.dateKey);
               return cap ? (

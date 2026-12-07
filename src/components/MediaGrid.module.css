@@ -1,4 +1,6 @@
 .container {
+  /* DateScrubber.module.css .track 폭(28px: .handle 24px + margin-right 3px) */
+  --scrubber-width: 28px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -15,7 +17,7 @@
 .dateHeader {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   padding: 16px 4px 10px;
 }
 
@@ -27,6 +29,7 @@
 }
 
 .dateLabel {
+  flex-shrink: 0;
   font-family: var(--font-display);
   font-size: 17px;
   font-weight: 700;
@@ -35,6 +38,7 @@
 }
 
 .dateCount {
+  flex-shrink: 0;
   font-size: 12px;
   color: var(--color-text-tertiary);
   white-space: nowrap;
@@ -54,6 +58,7 @@
 
 /* 설이 며칠차 태그 */
 .dayBadge {
+  flex-shrink: 0;
   font-size: 11px;
   font-weight: 700;
   color: var(--color-primary);
@@ -64,13 +69,21 @@
   letter-spacing: -0.2px;
 }
 
-/* 관리자 전용: 날짜 머리글 오른쪽 하루 이야기 버튼 */
+/* 이야기가 있는 날: 날짜 머리글 바로 아래 전용 줄 */
+.dayNoteRow {
+  display: flex;
+  align-items: center;
+  padding: 0 calc(4px + var(--scrubber-width)) 10px 4px;
+  margin-top: -2px;
+}
+
+/* 관리자 전용: 이야기가 없는 날은 날짜 머리글 오른쪽 작은 연필 버튼 */
 .dayNoteBtn {
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   min-width: 32px;
   min-height: 32px;
-  max-width: 130px;
-  padding: 0 8px;
+  margin-right: var(--scrubber-width);
+  padding: 0 6px;
   border-radius: 999px;
   border: 1px solid transparent;
   background: transparent;
@@ -78,7 +91,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 6px;
   cursor: pointer;
   transition: background var(--dur-fast, 180ms), color var(--dur-fast, 180ms), border-color var(--dur-fast, 180ms), transform var(--dur-instant, 100ms);
 }
@@ -92,11 +105,29 @@
   transform: scale(0.95);
 }
 
+/* 이야기가 있는 날: 내용만큼 차지하되 최대 100%, 44px 터치 높이 */
 .dayNoteBtnFilled {
+  flex: 0 1 auto;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  margin-right: 0;
+  justify-content: flex-start;
   background: rgba(232, 194, 122, 0.18);
   border-color: rgba(201, 150, 58, 0.42);
   color: #8C5E14;
-  padding: 0 10px 0 8px;
+  padding: 0 12px 0 10px;
+}
+
+.dayNoteBtnFilled:hover {
+  background: rgba(232, 194, 122, 0.26);
+  border-color: rgba(201, 150, 58, 0.56);
+  color: #7A4F0F;
+}
+
+.dayNoteBtnFilled:active {
+  transform: scale(0.98);
 }
 
 .dayNoteIcon {
@@ -104,7 +135,7 @@
 }
 
 .dayNotePreview {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--color-text-secondary);
   overflow: hidden;
@@ -114,7 +145,7 @@
 }
 
 .dayNotePhotos {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
   color: #8C5E14;
   white-space: nowrap;
@@ -123,22 +154,37 @@
 
 @media (max-width: 340px) {
   .dateHeader {
-    gap: 6px;
+    gap: 4px;
     padding: 14px 2px 8px;
   }
+  .dateLine {
+    min-width: 4px;
+  }
   .dateLabel {
-    font-size: 15px;
+    font-size: 14.5px;
   }
-  .dayNoteBtn {
-    max-width: 96px;
-    padding: 0 6px;
-    gap: 4px;
-  }
-  .dayNotePreview {
+  .dateCount {
     font-size: 11px;
   }
+  .dayBadge {
+    font-size: 11px;
+    padding: 2px 6px;
+  }
+  .dayNoteRow {
+    padding: 0 calc(2px + var(--scrubber-width)) 8px 2px;
+  }
+  .dayNoteBtn {
+    padding: 0 4px;
+  }
+  .dayNoteBtnFilled {
+    padding: 0 10px 0 8px;
+    gap: 5px;
+  }
+  .dayNotePreview {
+    font-size: 12px;
+  }
   .dayNotePhotos {
-    font-size: 10.5px;
+    font-size: 11px;
   }
 }
 
@@ -153,8 +199,8 @@
     grid-template-columns: repeat(3, 1fr) !important;
     gap: 3px;
   }
-  .dateHeader { padding: 20px 4px 12px; }
-  .dayNoteBtn { max-width: 220px; }
+  .dateHeader { gap: 12px; padding: 20px 4px 12px; }
+  .dayNoteRow { padding: 0 calc(4px + var(--scrubber-width)) 12px 4px; margin-top: -4px; }
 }
 
 @media (min-width: 1024px) {
@@ -162,7 +208,6 @@
     grid-template-columns: repeat(4, 1fr) !important;
     gap: 3px;
   }
-  .dayNoteBtn { max-width: 300px; }
 }
 
 @media (min-width: 1400px) {
