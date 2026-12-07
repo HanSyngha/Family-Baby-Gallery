@@ -27,6 +27,98 @@ let current: { filename: string; originalName: string; startedAt: number } | nul
 const recentResults: RecentResult[] = [];
 const MAX_RECENT = 20;
 
+export const UPLOAD_PUSH_IDLE_MS = 90 * 1000;
+export const UPLOAD_PUSH_MAX_WAIT_MS = 5 * 60 * 1000;
+
+interface UploadPushBatch {
+  uploaderId: number;
+  images: number;
+  videos: number;
+  firstAt: number;
+  idleTimer: ReturnType<typeof setTimeout>;
+  maxTimer: ReturnType<typeof setTimeout>;
+}
+
+const pendingPushBatches = new Map<number, UploadPushBatch>();
+
+export function formatUploadPushMessage(uploaderName: string, images: number, videos: number): { title: string; body: string } {
+  let title: string;
+  if (images > 0 && videos > 0) title = '새로운 땅콩땅콩 사진·영상';
+  else if (images > 0) title = '새로운 땅콩땅콩 사진';
+  else title = '새로운 땅콩땅콩 영상';
+
+  let body: string;
+  if (images === 1 && videos === 0) body = `${uploaderName}님이 새 사진을 올렸어요`;
+  else if (images === 0 && videos === 1) body = `${uploaderName}님이 새 영상을 올렸어요`;
+  else if (images > 1 && videos === 0) body = `${uploaderName}님이 사진 ${images}장을 올렸어요`;
+  else if (images === 0 && videos > 1) body = `${uploaderName}님이 영상 ${videos}개를 올렸어요`;
+  else body = `${uploaderName}님이 사진 ${images}장 · 영상 ${videos}개를 올렸어요`;
+
+  return { title, body };
+}
+
+function flushUploadPush(uploaderId: number, reason: 'idle' | 'max-wait') {
+  const batch = pendingPushBatches.get(uploaderId);
+  if (!batch) return;
+  pendingPushBatches.delete(uploaderId);
+  clearTimeout(batch.idleTimer);
+  clearTimeout(batch.maxTimer);
+
+  try {
+    const uploader = db.prepare('SELECT name FROM users WHERE id = ?').get(uploaderId) as { name?: string } | undefined;
+    const uploaderName = uploader?.name || '누군가';
+    const { title, body } = formatUploadPushMessage(uploaderName, batch.images, batch.videos);
+    const tag = `new-media-${uploaderId}`;
+    sendPushToOthers(uploaderId, title, body, '/', tag);
+    console.log(
+      `[Push] 업로드 묶음 발송(${reason}): uploader=${uploaderId}(${uploaderName}) 사진=${batch.images} 영상=${batch.videos} tag=${tag}`,
+    );
+  } catch (err) {
+    console.error(`[Push] 업로드 묶음 발송 실패: uploader=${uploaderId}`, err);
+  }
+}
+
+function queueUploadPush(uploaderId: number, type: 'image' | 'video') {
+  const existing = pendingPushBatches.get(uploaderId);
+  if (existing) {
+    if (type === 'image') existing.images++;
+    else existing.videos++;
+    clearTimeout(existing.idleTimer);
+    existing.idleTimer = setTimeout(() => flushUploadPush(uploaderId, 'idle'), UPLOAD_PUSH_IDLE_MS);
+    existing.idleTimer.unref?.();
+    return;
+  }
+
+  const idleTimer = setTimeout(() => flushUploadPush(uploaderId, 'idle'), UPLOAD_PUSH_IDLE_MS);
+  const maxTimer = setTimeout(() => flushUploadPush(uploaderId, 'max-wait'), UPLOAD_PUSH_MAX_WAIT_MS);
+  idleTimer.unref?.();
+  maxTimer.unref?.();
+
+  pendingPushBatches.set(uploaderId, {
+    uploaderId,
+    images: type === 'image' ? 1 : 0,
+    videos: type === 'video' ? 1 : 0,
+    firstAt: Date.now(),
+    idleTimer,
+    maxTimer,
+  });
+  console.log(`[Push] 업로드 묶음 대기 시작: uploader=${uploaderId} (${type})`);
+}
+
+export function discardPendingUploadPushes(reason = 'shutdown'): number {
+  if (pendingPushBatches.size === 0) return 0;
+  const summary: string[] = [];
+  for (const batch of pendingPushBatches.values()) {
+    clearTimeout(batch.idleTimer);
+    clearTimeout(batch.maxTimer);
+    summary.push(`uploader=${batch.uploaderId}(사진 ${batch.images}·영상 ${batch.videos})`);
+  }
+  const count = pendingPushBatches.size;
+  pendingPushBatches.clear();
+  console.log(`[Push] 서버 종료(${reason})로 대기 중인 업로드 알림 ${count}건 폐기: ${summary.join(', ')}`);
+  return count;
+}
+
 export function getQueueStatus() {
   return {
     current,
@@ -90,10 +182,7 @@ async function processNext() {
     recentResults.push({ filename: item.filename, originalName: item.originalName, status: 'done', elapsed: elapsedSec });
     if (recentResults.length > MAX_RECENT) recentResults.shift();
 
-    const uploader = db.prepare('SELECT name FROM users WHERE id = ?').get(item.uploaderId) as any;
-    const uploaderName = uploader?.name || '누군가';
-    const typeLabel = item.type === 'image' ? '사진' : '영상';
-    sendPushToOthers(item.uploaderId, `${uploaderName}님의 새로운 ${typeLabel}`, `${uploaderName}님이 올리신 새로운 땅콩땅콩 ${typeLabel}을 확인하세요! 🥜`);
+    queueUploadPush(item.uploaderId, item.type);
   } catch (err) {
     const elapsed = (Date.now() - start) / 1000;
     const errMsg = err instanceof Error ? err.message : String(err);

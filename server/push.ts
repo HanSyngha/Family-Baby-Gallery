@@ -35,10 +35,11 @@ export function registerPushRoutes(app: FastifyInstance) {
 }
 
 // 특정 사용자를 제외한 전체에게 알림 전송
-export function sendPushToOthers(excludeUserId: number, title: string, body: string) {
+export function sendPushToOthers(excludeUserId: number, title: string, body: string, url = '/', tag?: string) {
   if (!VAPID_PUBLIC || !VAPID_PRIVATE) return;
 
   const subs = db.prepare('SELECT id, endpoint, keys FROM push_subscriptions WHERE userId != ?').all(excludeUserId) as any[];
+  const payload = JSON.stringify(tag ? { title, body, url, tag } : { title, body, url });
 
   for (const sub of subs) {
     const pushSubscription = {
@@ -46,7 +47,7 @@ export function sendPushToOthers(excludeUserId: number, title: string, body: str
       keys: JSON.parse(sub.keys),
     };
 
-    webPush.sendNotification(pushSubscription, JSON.stringify({ title, body, url: '/' })).catch(() => {
+    webPush.sendNotification(pushSubscription, payload).catch(() => {
       // 만료된 구독 자동 정리
       db.prepare('DELETE FROM push_subscriptions WHERE id = ?').run(sub.id);
     });

@@ -1,8 +1,9 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
-import db from './db.js';
-import { canUserUseNotes } from './notes-access.js';
+import db, { familyDb } from './db.js';
+import { canUserUseNotes, resolveFamilyAdminByAccount } from './notes-access.js';
+import { NOTES_ADMIN_FAMILY_IDS } from './notes-db.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret';
 // 토큰 발급 앱 식별(aud). family(peanut-family)와 같은 호스트(포트만 다름)라 쿠키 저장소를 공유하고,
@@ -53,7 +54,7 @@ export function authenticate(request: FastifyRequest, reply: FastifyReply, done:
   }
   try {
     const payload = jwt.verify(token, JWT_SECRET, { audience: JWT_AUDIENCE }) as JwtPayload;
-    const user = db.prepare('SELECT id, name, banned FROM users WHERE id = ?').get(payload.userId) as any;
+    const user = db.prepare('SELECT id, name, role, banned FROM users WHERE id = ?').get(payload.userId) as any;
     if (user?.banned) {
       logAuth('BANNED', request, { userId: payload.userId });
       reply.clearCookie(cookieName, { path: '/' }).code(403).send({ error: 'Banned' });
@@ -64,7 +65,8 @@ export function authenticate(request: FastifyRequest, reply: FastifyReply, done:
       const iat = payload.iat ? new Date(payload.iat * 1000).toISOString() : '?';
       logAuth('ME', request, { userId: payload.userId, name: user?.name, cookie: cookieName, issuedAt: iat });
     }
-    (request as any).user = payload;
+    // role은 토큰 발급 후 강등됐을 수 있으므로 항상 DB의 현재 role을 사용한다.
+    (request as any).user = { ...payload, role: user?.role ?? 'member' };
     done();
   } catch {
     logAuth('INVALID_TOKEN', request, { cookie: cookieName });
@@ -85,20 +87,62 @@ function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
+/**
+ * 서버 시작 시 1회, family DB(읽기만) 기준으로 고정 관리자 계정(id 1·3)에 해당하지 않는
+ * master를 member로 내린다. family DB를 열 수 없으면 오판 방지를 위해 건너뛴다. 행 삭제 금지.
+ */
+export function reconcileMasterRoles(): { checked: number; demoted: number; skipped?: boolean } {
+  if (!familyDb) {
+    console.warn('[AUTH] Admin role check skipped: family DB unavailable (keeping existing roles)');
+    return { checked: 0, demoted: 0, skipped: true };
+  }
+
+  const masters = db.prepare(
+    "SELECT id, provider, providerId, name FROM users WHERE role = 'master'",
+  ).all() as { id: number; provider: string; providerId: string; name: string }[];
+
+  const demoteStmt = db.prepare("UPDATE users SET role = 'member' WHERE id = ?");
+  const demotedIds: number[] = [];
+
+  for (const u of masters) {
+    const check = resolveFamilyAdminByAccount(u.provider, u.providerId);
+    if (!check.available) {
+      console.warn(`[AUTH] Admin role check aborted for user=${u.id}: family DB query failed`);
+      continue;
+    }
+    if (check.familyUserId === null) {
+      demoteStmt.run(u.id);
+      demotedIds.push(u.id);
+      console.log(`[AUTH] Demoted non-admin master to member: userId=${u.id} provider=${u.provider} name=${u.name}`);
+    }
+  }
+
+  console.log(
+    `[AUTH] Admin role check: masters=${masters.length} demoted=${demotedIds.length}` +
+    (demotedIds.length > 0 ? ` ids=[${demotedIds.join(',')}]` : '') +
+    ` (familyAdmins=[${NOTES_ADMIN_FAMILY_IDS.join(',')}])`,
+  );
+  return { checked: masters.length, demoted: demotedIds.length };
+}
+
 function upsertUser(provider: string, providerId: string, name: string, profileImage: string | null) {
   // 카카오 등은 profile_image_url을 http://로 주는데 HTTPS 사이트에선 mixed-content로 차단됨 → https로 승격
   if (profileImage && profileImage.startsWith('http://')) profileImage = 'https://' + profileImage.slice(7);
   const existing = db.prepare('SELECT id, role FROM users WHERE provider = ? AND providerId = ?').get(provider, providerId) as any;
 
+  // master 권한은 닉네임이 아니라 (provider, providerId)가 family users id 1·3과 일치할 때만 부여한다.
+  // family DB를 못 열면 새로 master를 주지 않고 기존 role을 유지한다.
+  const adminCheck = resolveFamilyAdminByAccount(provider, providerId);
+
   if (existing) {
-    const MASTER_NAMES = ['황하람', '한승하'];
-    const updatedRole = MASTER_NAMES.includes(name) ? 'master' : existing.role;
+    const updatedRole = adminCheck.available
+      ? (adminCheck.familyUserId !== null ? 'master' : 'member')
+      : existing.role;
     db.prepare('UPDATE users SET name = ?, profileImage = ?, role = ? WHERE id = ?').run(name, profileImage, updatedRole, existing.id);
     return { id: existing.id, role: updatedRole };
   }
 
-  const MASTER_NAMES = ['황하람', '한승하'];
-  const role = MASTER_NAMES.includes(name) ? 'master' : 'member';
+  const role = adminCheck.available && adminCheck.familyUserId !== null ? 'master' : 'member';
 
   const result = db.prepare('INSERT INTO users (provider, providerId, name, profileImage, role) VALUES (?, ?, ?, ?, ?)').run(provider, providerId, name, profileImage, role);
   return { id: result.lastInsertRowid as number, role };
@@ -252,7 +296,7 @@ export function registerAuthRoutes(app: FastifyInstance) {
       const name = profile.name || profile.nickname || '사용자';
       const profileImage = profile.profile_image || null;
 
-      const user = upsertUser('naver', profile.id, name, profileImage);
+      const user = upsertUser('naver', String(profile.id), name, profileImage);
       logAuth('LOGIN', request, { provider: 'naver', userId: user.id, name, cookie: getCallbackCookieName(request) });
       return issueSession(request, reply, user);
     } catch (err) {

@@ -220,10 +220,15 @@ let familyDb: InstanceType<typeof Database> | null = null;
 if (FAMILY_DATA_DIR) {
   const familyDbPath = path.join(FAMILY_DATA_DIR, 'peanut-family.db');
   if (fs.existsSync(familyDbPath)) {
-    familyDb = new Database(familyDbPath);
-    familyDb.pragma('journal_mode = WAL');
-    familyDb.pragma('busy_timeout = 10000');
-    console.log('[DB] Connected to peanut-family.db (땅콩패밀리)');
+    try {
+      familyDb = new Database(familyDbPath);
+      familyDb.pragma('journal_mode = WAL');
+      familyDb.pragma('busy_timeout = 10000');
+      console.log('[DB] Connected to peanut-family.db (땅콩패밀리)');
+    } catch (err: any) {
+      console.warn(`[DB] peanut-family.db 연결 실패: ${err?.message || err}`);
+      familyDb = null;
+    }
   }
 }
 

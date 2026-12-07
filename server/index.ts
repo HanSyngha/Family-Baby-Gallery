@@ -5,13 +5,14 @@ import fastifyCookie from '@fastify/cookie';
 import fastifyCors from '@fastify/cors';
 import path from 'path';
 import fs from 'fs';
-import { registerAuthRoutes } from './auth.js';
+import { registerAuthRoutes, reconcileMasterRoles } from './auth.js';
 import { registerMediaRoutes } from './routes/media.js';
 import { registerInteractionRoutes } from './routes/interaction.js';
 import { registerUserRoutes } from './routes/user.js';
 import { registerGameRoutes } from './routes/game.js';
 import { registerPushRoutes } from './push.js';
 import { registerMediaNoteRoutes } from './routes/media-notes.js';
+import { discardPendingUploadPushes } from './upload-queue.js';
 
 // Node 20 기본 requestTimeout(5분)은 국제망 대용량 영상 업로드를 강제 종료시키므로 해제한다.
 const app = Fastify({ logger: true, requestTimeout: 0 });
@@ -38,6 +39,9 @@ app.addHook('onSend', (request, reply, _payload, done) => {
   }
   done();
 });
+
+// 서버 시작 시 1회, family 고정 관리자(1·3) 외 master를 member로 내린다(행 삭제 없음).
+reconcileMasterRoles();
 
 // API 라우트 등록
 registerAuthRoutes(app);
@@ -122,3 +126,12 @@ setInterval(cleanupOrphanFiles, 30 * 60 * 1000);
 const port = parseInt(process.env.PORT || '2280');
 await app.listen({ port, host: '0.0.0.0' });
 console.log(`Server running on port ${port}`);
+
+for (const sig of ['SIGTERM', 'SIGINT'] as const) {
+  process.once(sig, () => {
+    discardPendingUploadPushes(sig);
+    const forceExit = setTimeout(() => process.exit(0), 5000);
+    forceExit.unref?.();
+    app.close().finally(() => process.exit(0));
+  });
+}

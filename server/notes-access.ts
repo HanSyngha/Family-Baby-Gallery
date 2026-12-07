@@ -17,6 +17,30 @@ const ADMIN_TTL_MS = 60 * 1000;
 const nameCache = new Map<number, { name: string; exp: number }>();
 const NAME_TTL_MS = 5 * 60 * 1000;
 
+export type FamilyAdminCheck =
+  | { available: true; familyUserId: number | null }
+  | { available: false; familyUserId: null };
+
+/**
+ * (provider, providerId)로 family DB(읽기만) users.id를 조회해 고정 관리자 ID(1·3)인지 판정한다.
+ * - master 권한 부여(auth.ts)와 한 줄 기록 권한(notesAdminFamilyId)이 같은 기준을 공유한다.
+ * - family DB를 열지 못했거나 조회 실패 시 available=false를 반환한다(호출부가 기존 role 유지).
+ */
+export function resolveFamilyAdminByAccount(provider: string, providerId: string): FamilyAdminCheck {
+  if (!familyDb) return { available: false, familyUserId: null };
+  try {
+    const fam = familyDb.prepare('SELECT id FROM users WHERE provider = ? AND providerId = ?')
+      .get(provider, providerId) as { id: number } | undefined;
+    return {
+      available: true,
+      familyUserId: fam && isNotesAdminFamilyId(fam.id) ? fam.id : null,
+    };
+  } catch (err: any) {
+    console.warn(`[AUTH] family 관리자 조회 실패: ${err?.message || err}`);
+    return { available: false, familyUserId: null };
+  }
+}
+
 /**
  * 로그인 사용자의 (provider, providerId)로 family DB(읽기만) users.id를 조회해
  * 고정 관리자 ID(1·3)일 때만 family userId를 돌려준다. 이름·role로 판정하지 않는다.
@@ -36,11 +60,9 @@ export function notesAdminFamilyId(user: { userId?: unknown } | undefined | null
       | { provider: string; providerId: string }
       | undefined;
     if (local) {
-      const fam = familyDb.prepare('SELECT id FROM users WHERE provider = ? AND providerId = ?')
-        .get(local.provider, local.providerId) as { id: number } | undefined;
-      if (fam && isNotesAdminFamilyId(fam.id)) {
-        fid = fam.id;
-      }
+      const check = resolveFamilyAdminByAccount(local.provider, local.providerId);
+      if (!check.available) return null;
+      fid = check.familyUserId;
     }
   } catch (err: any) {
     console.warn(`[Notes] family 관리자 조회 실패: ${err?.message || err}`);
