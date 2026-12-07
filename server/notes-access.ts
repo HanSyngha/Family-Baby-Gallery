@@ -172,3 +172,180 @@ export function attachHasNote<T extends { id: number; hash?: string | null; file
     }
   }
 }
+
+export interface ResolvedNoteMedia {
+  mediaId: number;
+  type: 'image' | 'video';
+  width: number | null;
+  height: number | null;
+}
+
+export interface DayPhotoItem {
+  mediaId: number;
+  key: string;
+  type: 'image' | 'video';
+  takenAt: string;
+  width: number | null;
+  height: number | null;
+}
+
+const FID_KEY_RE = /^fid:([1-9]\d*)$/;
+const MAX_DAY_PHOTOS = 300;
+
+function nextDateStr(dateStr: string): string {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+}
+
+/**
+ * 사진 키(hash 또는 fid:<familyId>) 목록을 relatives의 자기 mediaId로 일괄 변환한다(IN 1회).
+ * 이 앱 DB에 없는 사진은 null로 돌려준다.
+ */
+export function resolveNoteMediaKeys(
+  keys: string[],
+  _user: { userId: number; role?: string },
+): Record<string, ResolvedNoteMedia | null> {
+  const map: Record<string, ResolvedNoteMedia | null> = {};
+  const hashKeys: string[] = [];
+  const fidIds: number[] = [];
+
+  for (const raw of keys) {
+    if (!raw || raw in map) continue;
+    map[raw] = null;
+    const m = FID_KEY_RE.exec(raw);
+    if (m) {
+      const id = Number(m[1]);
+      if (Number.isSafeInteger(id) && id > 0) fidIds.push(id);
+    } else {
+      hashKeys.push(raw);
+    }
+  }
+
+  // fid:<familyId> 키가 있으면 family DB에서 filename·hash를 한 번의 IN 쿼리로 보조 조회
+  const fidLookup = new Map<number, { filename: string | null; hash: string | null }>();
+  const extraHashes: string[] = [];
+  const extraFilenames: string[] = [];
+  if (fidIds.length > 0 && familyDb) {
+    try {
+      const ph = fidIds.map(() => '?').join(',');
+      const famRows = familyDb.prepare(
+        `SELECT id, filename, hash FROM media WHERE id IN (${ph})`,
+      ).all(...fidIds) as { id: number; filename: string | null; hash: string | null }[];
+      for (const fr of famRows) {
+        fidLookup.set(fr.id, { filename: fr.filename, hash: fr.hash });
+        if (fr.hash) extraHashes.push(fr.hash);
+        if (fr.filename) extraFilenames.push(fr.filename);
+      }
+    } catch {}
+  }
+
+  const allHashes = Array.from(new Set([...hashKeys, ...extraHashes]));
+  const allFilenames = Array.from(new Set(extraFilenames));
+  if (allHashes.length === 0 && allFilenames.length === 0) return map;
+
+  const conditions: string[] = [];
+  const params: unknown[] = [];
+  if (allHashes.length > 0) {
+    conditions.push(`hash IN (${allHashes.map(() => '?').join(',')})`);
+    params.push(...allHashes);
+  }
+  if (allFilenames.length > 0) {
+    conditions.push(`filename IN (${allFilenames.map(() => '?').join(',')})`);
+    params.push(...allFilenames);
+  }
+
+  const rows = db.prepare(`
+    SELECT id, hash, filename, type, width, height
+    FROM media
+    WHERE ${conditions.join(' OR ')}
+    ORDER BY id ASC
+  `).all(...params) as {
+    id: number;
+    hash: string | null;
+    filename: string | null;
+    type: string;
+    width: number | null;
+    height: number | null;
+  }[];
+
+  const byHash = new Map<string, ResolvedNoteMedia>();
+  const byFilename = new Map<string, ResolvedNoteMedia>();
+  for (const row of rows) {
+    const entry: ResolvedNoteMedia = {
+      mediaId: row.id,
+      type: row.type === 'video' ? 'video' : 'image',
+      width: row.width ?? null,
+      height: row.height ?? null,
+    };
+    if (row.hash && !byHash.has(row.hash)) byHash.set(row.hash, entry);
+    if (row.filename && !byFilename.has(row.filename)) byFilename.set(row.filename, entry);
+  }
+
+  for (const h of hashKeys) {
+    const hit = byHash.get(h);
+    if (hit) map[h] = hit;
+  }
+  for (const id of fidIds) {
+    const fam = fidLookup.get(id);
+    if (!fam) continue;
+    const hit = (fam.hash ? byHash.get(fam.hash) : undefined)
+      ?? (fam.filename ? byFilename.get(fam.filename) : undefined);
+    if (hit) map[`fid:${id}`] = hit;
+  }
+
+  return map;
+}
+
+/**
+ * 그날(갤러리 묶음 기준 createdAt) relatives에서 볼 수 있는 사진·영상 목록 (시간순, 최대 300).
+ */
+export function listDayPhotos(
+  date: string,
+  _user: { userId: number; role?: string },
+): DayPhotoItem[] {
+  const nextDate = nextDateStr(date);
+  const rows = db.prepare(`
+    SELECT id, hash, filename, type, createdAt, width, height
+    FROM media
+    WHERE createdAt >= ? AND createdAt < ?
+    ORDER BY createdAt ASC, id ASC
+    LIMIT ?
+  `).all(date, nextDate, MAX_DAY_PHOTOS) as {
+    id: number;
+    hash: string | null;
+    filename: string | null;
+    type: string;
+    createdAt: string;
+    width: number | null;
+    height: number | null;
+  }[];
+
+  const fallbackByFilename = new Map<string, string>();
+  const missingHashFiles = Array.from(new Set(rows.filter(r => !r.hash && r.filename).map(r => r.filename!)));
+  if (missingHashFiles.length > 0 && familyDb) {
+    try {
+      const ph = missingHashFiles.map(() => '?').join(',');
+      const famRows = familyDb.prepare(
+        `SELECT id, filename FROM media WHERE filename IN (${ph}) ORDER BY CASE visibility WHEN 'shared' THEN 0 ELSE 1 END, id`,
+      ).all(...missingHashFiles) as { id: number; filename: string }[];
+      for (const fr of famRows) {
+        if (!fallbackByFilename.has(fr.filename)) fallbackByFilename.set(fr.filename, `fid:${fr.id}`);
+      }
+    } catch {}
+  }
+
+  const items: DayPhotoItem[] = [];
+  for (const row of rows) {
+    const key = row.hash || (row.filename ? fallbackByFilename.get(row.filename) ?? null : null);
+    if (!key) continue;
+    items.push({
+      mediaId: row.id,
+      key,
+      type: row.type === 'video' ? 'video' : 'image',
+      takenAt: row.createdAt,
+      width: row.width ?? null,
+      height: row.height ?? null,
+    });
+  }
+  return items;
+}

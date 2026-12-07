@@ -9,12 +9,25 @@ import {
   requireNotesAdmin,
   getFamilyShortName,
   resolveMediaNoteKey,
+  resolveNoteMediaKeys,
+  listDayPhotos,
 } from '../notes-access.js';
 
 const MAX_MEDIA_NOTE_LEN = 500;
-const MAX_DAY_NOTE_LEN = 2000;
+const MAX_DAY_NOTE_LEN = 20000;
+const MAX_DAY_NOTE_PHOTOS = 60;
+const MAX_RESOLVE_KEYS = 100;
 const MAX_HISTORY_ITEMS = 20;
 const MAX_BATCH_DAYS = 200;
+const PHOTO_LINE_RE = /^!\[\]\(photo:[^)\s]+\)$/;
+
+function countDayPhotoTags(text: string): number {
+  let count = 0;
+  for (const line of text.split(/\r?\n/)) {
+    if (PHOTO_LINE_RE.test(line.trim())) count++;
+  }
+  return count;
+}
 
 interface NoteAuthor {
   id: number;
@@ -213,6 +226,9 @@ export function registerMediaNoteRoutes(app: FastifyInstance) {
     if (cleaned.length > MAX_DAY_NOTE_LEN) {
       return reply.code(400).send({ error: `${MAX_DAY_NOTE_LEN}자 이내로 입력해 주세요` });
     }
+    if (countDayPhotoTags(cleaned) > MAX_DAY_NOTE_PHOTOS) {
+      return reply.code(400).send({ error: `사진은 최대 ${MAX_DAY_NOTE_PHOTOS}장까지 넣을 수 있어요` });
+    }
     if (body.baseUpdatedAt !== undefined && body.baseUpdatedAt !== null && typeof body.baseUpdatedAt !== 'string') {
       return reply.code(400).send({ error: '잘못된 baseUpdatedAt 형식이에요' });
     }
@@ -292,5 +308,34 @@ export function registerMediaNoteRoutes(app: FastifyInstance) {
         editedAt: r.editedAt,
       })),
     };
+  });
+
+  // 하루 이야기 사진 키 → 이 앱의 자기 mediaId 일괄 변환 (최대 100개, IN 1회)
+  app.post('/api/notes/resolve', gate, async (request, reply) => {
+    const body = (request.body as { keys?: unknown } | undefined) || {};
+    if (!Array.isArray(body.keys)) {
+      return reply.code(400).send({ error: 'keys 배열이 필요해요' });
+    }
+    if (body.keys.length > MAX_RESOLVE_KEYS) {
+      return reply.code(400).send({ error: `한 번에 최대 ${MAX_RESOLVE_KEYS}개까지 조회할 수 있어요` });
+    }
+    const cleanKeys: string[] = [];
+    for (const k of body.keys) {
+      if (typeof k !== 'string') continue;
+      const trimmed = k.trim();
+      if (trimmed && trimmed.length <= 200) cleanKeys.push(trimmed);
+    }
+    const map = resolveNoteMediaKeys(cleanKeys, (request as any).user);
+    return { map };
+  });
+
+  // 그날(갤러리 묶음 기준) 이 앱에서 볼 수 있는 사진·영상 목록 (시간순, 최대 300)
+  app.get('/api/notes/day/:date/photos', gate, async (request, reply) => {
+    const { date } = request.params as { date: string };
+    if (!isValidDateStr(date)) {
+      return reply.code(400).send({ error: '날짜 형식이 올바르지 않아요' });
+    }
+    const items = listDayPhotos(date, (request as any).user);
+    return { items };
   });
 }

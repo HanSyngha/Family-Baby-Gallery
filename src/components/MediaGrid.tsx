@@ -1,8 +1,9 @@
 import { useMemo, useRef, useEffect, useState, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api, type MediaItem, type GalleryEvent, type NoteInfo } from '../api';
+import { summarizeStory } from '../lib/storyFormat';
 import MediaCard from './MediaCard';
 import EventModal from './EventModal';
-import NoteSheet from './NoteSheet';
 import styles from './MediaGrid.module.css';
 
 interface Props {
@@ -48,6 +49,7 @@ interface DateGroup {
 }
 
 export default function MediaGrid({ items, onItemClick, onLoadMore, hasMore, loadMoreError, onRetryLoadMore, onLoadNewer, hasNewer, sort, columns, selectMode, selectedIds, onLongPress, isAdmin, canNote }: Props) {
+  const navigate = useNavigate();
   const sentinelRef = useRef<HTMLDivElement>(null);
   const topSentinelRef = useRef<HTMLDivElement>(null);
 
@@ -59,7 +61,6 @@ export default function MediaGrid({ items, onItemClick, onLoadMore, hasMore, loa
 
   // 관리자 전용: 날짜별 하루 이야기 일괄 조회
   const [dayNotes, setDayNotes] = useState<Record<string, NoteInfo>>({});
-  const [noteDate, setNoteDate] = useState<string | null>(null);
   const fetchedNoteDatesRef = useRef<Set<string>>(new Set());
 
   const eventForDate = useCallback(
@@ -218,21 +219,26 @@ export default function MediaGrid({ items, onItemClick, onLoadMore, hasMore, loa
               <span className={styles.dateLine} />
               {canNote && !selectMode && (() => {
                 const dn = dayNotes[group.dateKey];
-                const firstLine = dn?.text ? dn.text.split(/\r?\n/)[0].trim() : '';
+                const summary = summarizeStory(dn?.text);
                 return (
                   <button
                     type="button"
-                    className={`${styles.dayNoteBtn} ${firstLine ? styles.dayNoteBtnFilled : ''}`}
+                    className={`${styles.dayNoteBtn} ${summary.hasContent ? styles.dayNoteBtnFilled : ''}`}
                     onPointerDown={e => e.stopPropagation()}
-                    onClick={e => { e.stopPropagation(); setNoteDate(group.dateKey); }}
-                    title={firstLine ? firstLine : '하루 이야기 남기기'}
-                    aria-label={firstLine ? `${group.label} 하루 이야기 보기` : `${group.label} 하루 이야기 남기기`}
+                    onClick={e => { e.stopPropagation(); navigate(`/story/${group.dateKey}`); }}
+                    title={summary.preview || '하루 이야기 남기기'}
+                    aria-label={summary.hasContent ? `${group.label} 하루 이야기 보기` : `${group.label} 하루 이야기 남기기`}
                   >
-                    <svg className={styles.dayNoteIcon} width="13" height="13" viewBox="0 0 24 24" fill={firstLine ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <svg className={styles.dayNoteIcon} width="13" height="13" viewBox="0 0 24 24" fill={summary.hasContent ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <path d="M12 20h9" />
                       <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
                     </svg>
-                    {firstLine && <span className={styles.dayNotePreview}>{firstLine}</span>}
+                    {summary.heading && <span className={styles.dayNotePreview}>{summary.heading}</span>}
+                    {summary.photoCount > 0 && (
+                      <span className={styles.dayNotePhotos}>
+                        {summary.heading ? `· 사진 ${summary.photoCount}` : `사진 ${summary.photoCount}`}
+                      </span>
+                    )}
                   </button>
                 );
               })()}
@@ -259,19 +265,6 @@ export default function MediaGrid({ items, onItemClick, onLoadMore, hasMore, loa
           onSaved={() => { refetchEvents(); setEditDate(null); }}
           onClose={() => setEditDate(null)}
           onApply={async (id) => { await api.applyEventToFamily(id); }}
-        />
-      )}
-      {canNote && (
-        <NoteSheet
-          open={noteDate !== null}
-          kind="day"
-          date={noteDate ?? undefined}
-          initialNote={noteDate ? (dayNotes[noteDate] ?? { text: null }) : undefined}
-          onClose={() => setNoteDate(null)}
-          onSaved={(saved) => {
-            if (!noteDate) return;
-            setDayNotes(prev => ({ ...prev, [noteDate]: saved }));
-          }}
         />
       )}
     </div>

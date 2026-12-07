@@ -7,6 +7,8 @@ import { ToastHost } from './components/ui/Toast';
 
 // 게임은 갤러리만 쓰는 사람이 번들을 안 받게 분리한다.
 const Game = lazy(() => import('./pages/Game'));
+// 하루 이야기 전체화면은 관리자만 쓰므로 별도 청크 — 비관리자는 내려받지도 않는다.
+const DayStory = lazy(() => import('./pages/DayStory'));
 
 // 패밀리앱(콩땅 탭, ?from=family)에서 들어왔는지 1회 캡처 — 라우팅으로 쿼리 사라지기 전에.
 try {
@@ -81,6 +83,16 @@ export default function App() {
       <Routes>
         <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
         <Route path="/game" element={user ? <GameRoute user={user} /> : <Navigate to="/login" replace />} />
+        <Route
+          path="/story/:date"
+          element={
+            !user
+              ? <Navigate to="/login" replace />
+              : user.notesEnabled
+                ? <Suspense fallback={null}><DayStory user={user} /></Suspense>
+                : <Navigate to="/" replace />
+          }
+        />
         <Route path="/*" element={user ? <Gallery user={user} onLogout={logout} /> : <Navigate to="/login" replace />} />
       </Routes>
     </>

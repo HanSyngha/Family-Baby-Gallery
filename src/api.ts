@@ -125,6 +125,22 @@ export interface NoteRevision {
   editedAt: string;
 }
 
+export interface ResolvedNoteMedia {
+  mediaId: number;
+  type: 'image' | 'video';
+  width: number | null;
+  height: number | null;
+}
+
+export interface DayNotePhoto {
+  mediaId: number;
+  key: string;
+  type: 'image' | 'video';
+  takenAt: string;
+  width: number | null;
+  height: number | null;
+}
+
 export interface GalleryEvent {
   id: number;
   startDate: string;
@@ -473,6 +489,15 @@ export const api = {
     else qs.set('date', params.date);
     return request<{ items: NoteRevision[] }>(`/notes/history?${qs}`);
   },
+  resolveNotePhotos: (keys: string[]) => {
+    if (keys.length === 0) return Promise.resolve({ map: {} as Record<string, ResolvedNoteMedia | null> });
+    return request<{ map: Record<string, ResolvedNoteMedia | null> }>('/notes/resolve', {
+      method: 'POST',
+      body: JSON.stringify({ keys }),
+    });
+  },
+  getDayNotePhotos: (date: string) =>
+    request<{ items: DayNotePhoto[] }>(`/notes/day/${encodeURIComponent(date)}/photos`),
 
   // w: 640 | 1280 → 서버가 원본에서 파생본을 만들어 캐시해 돌려준다. 생략하면 기존 300px.
   thumbUrl: (id: number, v?: string, w?: 640 | 1280 | 2048) => {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useNavigate } from 'react-router-dom';
 import { api, ApiError, type NoteInfo, type NoteRevision } from '../api';
 import { useBackClose } from '../hooks/useBackClose';
 import { showToast } from './ui/Toast';
@@ -49,7 +50,8 @@ export default function NoteSheet({
   onClose,
   onSaved,
 }: NoteSheetProps) {
-  const maxLen = kind === 'media' ? 500 : 2000;
+  const navigate = useNavigate();
+  const maxLen = kind === 'media' ? 500 : 20000;
   const [text, setText] = useState('');
   const [serverNote, setServerNote] = useState<NoteInfo | null>(null);
   const [baseUpdatedAt, setBaseUpdatedAt] = useState<string | null | undefined>(undefined);
@@ -287,6 +289,26 @@ export default function NoteSheet({
             </svg>
           </button>
         </div>
+
+        {kind === 'day' && date && (
+          <button
+            type="button"
+            className="ns-fullscreenBtn"
+            disabled={saving}
+            onClick={() => {
+              navigate(`/story/${date}`);
+              onClose();
+            }}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <polyline points="15 3 21 3 21 9" />
+              <polyline points="9 21 3 21 3 15" />
+              <line x1="21" y1="3" x2="14" y2="10" />
+              <line x1="3" y1="21" x2="10" y2="14" />
+            </svg>
+            <span>전체화면으로 쓰기</span>
+          </button>
+        )}
 
         {conflict && (
           <div className="ns-conflict" role="alert">
