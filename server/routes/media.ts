@@ -14,6 +14,16 @@ const DATA_DIR = path.resolve('data');
 const CHUNKS_DIR = path.join(DATA_DIR, 'chunks');
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_UPLOAD_SIZE = 10 * 1024 * 1024 * 1024; // 10GB
+
+// 올리기 중계(Cloudflare 터널): 싱가포르→한국 직통 길(M1→RETN→LG U+)이 연결 하나당 초당 0.15MB로 묶여 있어(2026-12-09 실측),
+// 한국 밖에서 올릴 때는 조각을 Cloudflare 경유 주소로 보낸다. data/upload-relay.json {"chunkBase":"https://…"}이 있을 때만 켜진다
+// (파일을 지우거나 "enabled": false로 두면 재시작 없이 꺼진다 — 직통이 정상으로 돌아오면 끌 것. CLAUDE.md '올리기 중계').
+function uploadRelayBase(): string | null {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'upload-relay.json'), 'utf8'));
+    return j && j.enabled !== false && typeof j.chunkBase === 'string' && /^https:\/\/[a-z0-9.-]+$/.test(j.chunkBase) ? j.chunkBase : null;
+  } catch { return null; }
+}
 const IMAGE_EXT_RE = /\.(jpe?g|png|gif|webp|heic|heif|bmp|tiff?)$/i;
 const VIDEO_EXT_RE = /\.(mp4|mov|avi|mkv|webm|3gp|m4v)$/i;
 
@@ -411,6 +421,7 @@ export function registerMediaRoutes(app: FastifyInstance) {
 
     const uploaderId = (request as any).user.userId;
     const uploadId = uuidv4();
+    const chunkKey = crypto.randomBytes(24).toString('hex');
     const chunkDir = path.join(CHUNKS_DIR, uploadId);
     fs.mkdirSync(chunkDir, { recursive: true });
     fs.writeFileSync(path.join(chunkDir, 'meta.json'), JSON.stringify({
@@ -422,14 +433,29 @@ export function registerMediaRoutes(app: FastifyInstance) {
       size,
       totalChunks,
       chunkSize,
+      // 조각 전용 열쇠: 중계 주소(다른 도메인이라 로그인 쿠키가 안 감)로 조각을 보낼 때 로그인 대신 쓴다. 이 올리기의 조각에만 통한다.
+      chunkKey,
       createdAt: Date.now(),
     }));
 
     app.log.info({ uploadId, originalName, size, totalChunks, type: resolved.type }, 'Chunked upload initialized');
-    return { ok: true, uploadId };
+    const relayBase = uploadRelayBase();
+    return { ok: true, uploadId, relay: relayBase ? { base: relayBase, key: chunkKey } : undefined };
   });
 
-  app.put('/api/media/upload/chunk/:uploadId/:index', { preHandler: authenticate }, async (request, reply) => {
+  // 중계를 쓸지: 중계 주소로 들어온 요청에는 Cloudflare가 접속 국가를 붙여 준다. 한국 밖일 때만 쓴다(한국 안에서는 직통이 빠르다).
+  app.get('/api/media/upload/relay', async (request) => {
+    const country = request.headers['cf-ipcountry'];
+    return { use: !!uploadRelayBase() && typeof country === 'string' && country !== 'KR' && country !== 'XX' };
+  });
+
+  // 조각은 로그인(쿠키·Bearer) 또는 init이 준 조각 열쇠(X-Upload-Key)로 받는다.
+  const chunkAuth = (request: any, reply: any, done: () => void) => {
+    if (typeof request.headers['x-upload-key'] === 'string') return done();
+    authenticate(request, reply, done);
+  };
+
+  app.put('/api/media/upload/chunk/:uploadId/:index', { preHandler: chunkAuth }, async (request, reply) => {
     if (process.env.UPLOAD_ENABLED === 'false') {
       return reply.code(403).send({ error: '이 앱에서는 업로드가 비활성화되어 있습니다' });
     }
@@ -441,8 +467,14 @@ export function registerMediaRoutes(app: FastifyInstance) {
     if (!fs.existsSync(metaPath)) return reply.code(404).send({ error: 'Upload session not found' });
 
     const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
-    const { userId } = (request as any).user;
-    if (meta.uploaderId !== userId) return reply.code(403).send({ error: 'Forbidden' });
+    const givenKey = request.headers['x-upload-key'];
+    if (typeof givenKey === 'string') {
+      const want = Buffer.from(String(meta.chunkKey || ''));
+      const got = Buffer.from(givenKey);
+      if (!want.length || want.length !== got.length || !crypto.timingSafeEqual(want, got)) return reply.code(403).send({ error: 'Forbidden' });
+    } else if (meta.uploaderId !== (request as any).user.userId) {
+      return reply.code(403).send({ error: 'Forbidden' });
+    }
     if (!Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex >= meta.totalChunks) {
       return reply.code(400).send({ error: 'Invalid chunk index' });
     }

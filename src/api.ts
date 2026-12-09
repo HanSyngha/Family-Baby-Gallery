@@ -1,5 +1,39 @@
 const BASE = '/api';
 
+// 올리기 중계(Cloudflare 터널): 서버 init이 relay를 주면 중계 주소에 '한국 밖에서 올리는 중인지'를 묻고, 맞을 때만 조각을 그쪽으로 보낸다.
+// 싱가포르→한국 직통 길이 연결 하나당 초당 0.15MB로 묶여 있어서다(2026-12-09 실측). 서버의 data/upload-relay.json이 없으면 relay가 오지 않는다.
+type UploadRelay = { base: string; key: string };
+const relayUse = new Map<string, { at: number; use: boolean }>();
+async function shouldUseRelay(base: string): Promise<boolean> {
+  const cached = relayUse.get(base);
+  if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.use;
+  let use = false;
+  try {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 5000);
+    const r = await fetch(`${base}/api/media/upload/relay`, { signal: ctl.signal, cache: 'no-store' });
+    clearTimeout(timer);
+    use = r.ok && (await r.json()).use === true;
+  } catch { use = false; }
+  relayUse.set(base, { at: Date.now(), use });
+  return use;
+}
+function putChunkViaRelay(relay: UploadRelay, path: string, blob: Blob, onLoaded: (loaded: number) => void): Promise<{ status: number; text: string }> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', relay.base + path);
+    xhr.timeout = 90_000;
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.setRequestHeader('X-Upload-Key', relay.key);
+    xhr.upload.onprogress = (e) => onLoaded(e.loaded);
+    xhr.onload = () => resolve({ status: xhr.status, text: xhr.responseText });
+    xhr.onerror = () => reject(Object.assign(new Error('네트워크 오류'), { status: 0 }));
+    xhr.ontimeout = () => reject(Object.assign(new Error('시간 초과'), { status: 408 }));
+    xhr.onabort = () => reject(Object.assign(new Error('업로드 중단됨'), { status: 0 }));
+    xhr.send(blob);
+  });
+}
+
 // 사진·영상 주소의 캐시 버전. 서버가 미디어를 1년 캐시(immutable)로 내려주므로,
 // 썸네일·파생본을 같은 파일명으로 다시 만들었을 때만 이 값을 올려 모든 기기가 새로 받게 한다.
 const MEDIA_CV = '1';
@@ -205,10 +239,10 @@ export const api = {
   uploadFile: async (
     file: File,
     onProgress?: (pct: number) => void,
-    options?: { hash?: string; resume?: { uploadId?: string; completed: Set<number> } },
+    options?: { hash?: string; resume?: { uploadId?: string; relay?: UploadRelay; completed: Set<number> } },
   ): Promise<{ ok: boolean; filename?: string; duplicate?: boolean; shared?: boolean }> => {
-    const CHUNK_THRESHOLD = 4 * 1024 * 1024; // 4MB 초과는 2MB 청크 분할·병렬 업로드 (저속 국제망에서도 60초 프록시 제한 안전 회피)
-    const CHUNK_SIZE = 2 * 1024 * 1024;
+    const CHUNK_THRESHOLD = 1024 * 1024; // 1MB 초과는 조각 분할·병렬 업로드(중계를 쓰면 조각이 여러 갈래로 빨리 간다)
+    const CHUNK_SIZE = file.size <= 64 * 1024 * 1024 ? 512 * 1024 : file.size <= 1024 * 1024 * 1024 ? 1024 * 1024 : 2 * 1024 * 1024;
     const CHUNK_CONCURRENCY = 3;
     const CHUNK_MAX_ATTEMPTS = 4;
     const XHR_TIMEOUT_MS = 90_000;
@@ -269,7 +303,7 @@ export const api = {
     const resume = options?.resume ?? { completed: new Set<number>() };
 
     if (!resume.uploadId) {
-      const init = await request<{ ok: boolean; uploadId?: string; duplicate?: boolean; shared?: boolean }>('/media/upload/init', {
+      const init = await request<{ ok: boolean; uploadId?: string; duplicate?: boolean; shared?: boolean; relay?: UploadRelay }>('/media/upload/init', {
         method: 'POST',
         body: JSON.stringify({
           filename: file.name,
@@ -283,10 +317,12 @@ export const api = {
       if (init.duplicate) return { ok: true, duplicate: true, shared: init.shared };
       if (!init.uploadId) throw new Error('업로드 초기화 실패');
       resume.uploadId = init.uploadId;
+      resume.relay = init.relay && (await shouldUseRelay(init.relay.base)) ? init.relay : undefined;
       resume.completed.clear();
     }
 
     const uploadId = resume.uploadId;
+    const relay = resume.relay;   // 있으면 조각을 중계 주소로(한국 밖). 없으면 직통.
     const chunkLoaded = new Float64Array(totalChunks);
     for (const idx of resume.completed) {
       const start = idx * CHUNK_SIZE;
@@ -317,7 +353,9 @@ export const api = {
       for (let attempt = 0; attempt < CHUNK_MAX_ATTEMPTS; attempt++) {
         if (firstError) return;
         try {
-          const res = await sendXhr(
+          const res = relay
+            ? await putChunkViaRelay(relay, `${BASE}/media/upload/chunk/${uploadId}/${idx}`, blob, (loaded) => { chunkLoaded[idx] = Math.min(expected, loaded); emitProgress(); })
+            : await sendXhr(
             'PUT',
             `${BASE}/media/upload/chunk/${uploadId}/${idx}`,
             blob,
@@ -345,13 +383,17 @@ export const api = {
         } catch (err: any) {
           chunkLoaded[idx] = 0;
           emitProgress();
-          if (err?.fatal || attempt === CHUNK_MAX_ATTEMPTS - 1) throw err;
+          if (err?.fatal || attempt === CHUNK_MAX_ATTEMPTS - 1) {
+            // 중계로 안 되면 다음 시도는 직통으로(받은 조각은 그대로 이어 쓴다)
+            if (relay) { relayUse.set(relay.base, { at: Date.now(), use: false }); resume.relay = undefined; }
+            throw err;
+          }
           await sleep(1000 * Math.pow(2.5, attempt));
         }
       }
     };
 
-    const workers = Array.from({ length: Math.min(CHUNK_CONCURRENCY, pendingIndices.length) }, async () => {
+    const workers = Array.from({ length: Math.min(relay ? Math.max(8, CHUNK_CONCURRENCY) : CHUNK_CONCURRENCY, pendingIndices.length) }, async () => {
       while (!firstError) {
         const nextPos = cursor++;
         if (nextPos >= pendingIndices.length) return;
