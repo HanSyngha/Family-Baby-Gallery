@@ -25,6 +25,7 @@ interface Props {
   onClose: () => void;
   onNavigate: (index: number) => void;
   onDelete: (id: number) => void | Promise<void>;
+  onGone?: (id: number) => void;   // 서버에 더는 없는 사진(다른 기기에서 지움)
   onLikeToggle: (id: number, liked: boolean) => void;
   onFavoriteToggle: (id: number, favorited: boolean) => void;
   onDateChange: (id: number, createdAt: string) => void | Promise<void>;
@@ -715,6 +716,7 @@ export default function MediaViewer({
   onClose,
   onNavigate,
   onDelete,
+  onGone,
   onLikeToggle,
   onFavoriteToggle,
   onDateChange,
@@ -1264,13 +1266,15 @@ export default function MediaViewer({
     return () => { alive = false; };
   }, [isMaster, activeSheet, activeItem?.id]);
 
+  const onGoneRef = useRef(onGone);
+  onGoneRef.current = onGone;
   useEffect(() => {
     const id = activeItem?.id;
     if (!id || viewedRef.current.has(id)) return;
     const timer = setTimeout(() => {
       if (viewedRef.current.has(id)) return;
       viewedRef.current.add(id);
-      api.recordView(id).catch(() => {});
+      api.recordView(id).catch(e => { if (e?.status === 404) onGoneRef.current?.(id); });
     }, 300);
     return () => clearTimeout(timer);
   }, [activeItem?.id]);

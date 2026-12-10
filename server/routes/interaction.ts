@@ -4,9 +4,11 @@ import db from '../db.js';
 
 export function registerInteractionRoutes(app: FastifyInstance) {
   // 확인(view) 기록
-  app.post('/api/media/:id/view', { preHandler: authenticate }, async (request) => {
+  app.post('/api/media/:id/view', { preHandler: authenticate }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const userId = (request as any).user.userId;
+    // 다른 기기에서 이미 지운 사진이면 404 — 보는 쪽이 목록에서 뺀다(전에는 500이 났다).
+    if (!db.prepare('SELECT 1 FROM media WHERE id = ?').get(parseInt(id))) return reply.code(404).send({ error: 'Not found' });
     db.prepare('INSERT INTO views (mediaId, userId) VALUES (?, ?)').run(parseInt(id), userId);
     return { ok: true };
   });

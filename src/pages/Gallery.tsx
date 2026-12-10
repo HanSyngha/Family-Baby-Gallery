@@ -294,8 +294,8 @@ export default function Gallery({ user, onLogout }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prevCursor, shuffledItems]);
 
-  const handleDelete = useCallback(async (id: number) => {
-    await api.deleteMedia(id);
+  // 목록·뷰어에서 한 장을 뺀다(지웠을 때, 다른 기기에서 이미 지워진 걸 알았을 때).
+  const removeLocal = useCallback((id: number) => {
     const activeList = shuffledItemsRef.current ?? itemsRef.current;
     const nextLen = activeList.filter(i => i.id !== id).length;
     setItems(prev => prev.filter(i => i.id !== id));
@@ -314,6 +314,16 @@ export default function Gallery({ user, onLogout }: Props) {
       setLightboxIndex(prev => (prev === null ? null : Math.min(prev, nextLen - 1)));
     }
   }, []);
+
+  const handleDelete = useCallback(async (id: number) => {
+    await api.deleteMedia(id);
+    removeLocal(id);
+  }, [removeLocal]);
+
+  const handleGone = useCallback((id: number) => {
+    removeLocal(id);
+    showToast('지워진 사진이라 목록에서 뺐어요');
+  }, [removeLocal]);
 
   const handleLikeToggle = useCallback((id: number, liked: boolean) => {
     const patch = (list: MediaItem[]) =>
@@ -931,6 +941,7 @@ export default function Gallery({ user, onLogout }: Props) {
           onClose={closeLightbox}
           onNavigate={setLightboxIndex}
           onDelete={handleDelete}
+          onGone={handleGone}
           onLikeToggle={handleLikeToggle}
           onFavoriteToggle={handleFavoriteToggle}
           onDateChange={handleDateChange}
