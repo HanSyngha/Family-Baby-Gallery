@@ -27,6 +27,18 @@ interface VideoInfo {
   fps?: number;
 }
 
+// 영상에는 촬영 시각이 UTC로만 들어 있다. 사진(EXIF)은 폰 시계 그대로(사는 곳의 시각)라, 영상도 같은 시계로 맞춰야
+// 갤러리에서 실제 찍은 순서대로 선다. 전에는 영상만 늘 한국 시간(+9)으로 적어, 싱가포르에서는 사진보다 1시간 뒤에 놓였다(2026-12-11).
+// 가족이 사는 곳이 바뀌면 여기에 한 줄 추가한다(그 시각 이후에 찍은 영상부터 적용).
+const HOME_UTC_OFFSETS = [
+  { fromUtc: Date.parse('2026-11-28T04:30:00Z'), hours: 8 },   // 싱가포르 이주(폰 시계가 바뀐 때)
+];
+export function homeOffsetHours(utcMs: number): number {
+  let hours = 9;   // 한국
+  for (const z of HOME_UTC_OFFSETS) if (utcMs >= z.fromUtc) hours = z.hours;
+  return hours;
+}
+
 function parseExifDate(exifDate: string | undefined): string | undefined {
   if (!exifDate) return undefined;
   // EXIF 형식: "2024:01:15 14:30:00" → "2024-01-15 14:30:00"
@@ -101,8 +113,8 @@ async function probeVideo(originalPath: string): Promise<VideoInfo> {
     if (creationTime) {
       const date = new Date(creationTime);
       if (!isNaN(date.getTime())) {
-        const kst = new Date(date.getTime() + 9 * 3600000);
-        info.takenAt = kst.toISOString().replace('T', ' ').slice(0, 19);
+        const local = new Date(date.getTime() + homeOffsetHours(date.getTime()) * 3600000);
+        info.takenAt = local.toISOString().replace('T', ' ').slice(0, 19);
       }
     }
   } catch {
