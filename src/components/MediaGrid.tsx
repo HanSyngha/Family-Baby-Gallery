@@ -1,4 +1,5 @@
 import { useMemo, useRef, useEffect, useState, useCallback } from 'react';
+import { markGalleryReturn } from '../lib/galleryReturn';
 import { useNavigate } from 'react-router-dom';
 import { api, type MediaItem, type GalleryEvent, type NoteInfo } from '../api';
 import { summarizeStory } from '../lib/storyFormat';
@@ -223,7 +224,7 @@ export default function MediaGrid({ items, onItemClick, onLoadMore, hasMore, loa
                   type="button"
                   className={styles.dayNoteBtn}
                   onPointerDown={e => e.stopPropagation()}
-                  onClick={e => { e.stopPropagation(); navigate(`/story/${group.dateKey}`); }}
+                  onClick={e => { e.stopPropagation(); markGalleryReturn(group.dateKey); navigate(`/story/${group.dateKey}`); }}
                   title="하루 이야기 남기기"
                   aria-label={`${group.label} 하루 이야기 남기기`}
                 >
@@ -240,7 +241,7 @@ export default function MediaGrid({ items, onItemClick, onLoadMore, hasMore, loa
                   type="button"
                   className={`${styles.dayNoteBtn} ${styles.dayNoteBtnFilled}`}
                   onPointerDown={e => e.stopPropagation()}
-                  onClick={e => { e.stopPropagation(); navigate(`/story/${group.dateKey}`); }}
+                  onClick={e => { e.stopPropagation(); markGalleryReturn(group.dateKey); navigate(`/story/${group.dateKey}`); }}
                   title={noteSummary.preview}
                   aria-label={`${group.label} 하루 이야기 보기`}
                 >
