@@ -195,6 +195,15 @@ export interface Comment {
   editedAt: string | null;
 }
 
+export interface TimelineItem {
+  date: string; endDate?: string; kind: 'milestone' | 'event' | 'story' | 'busy'; title: string | null;
+  count: number; cover: { id: number; v: string } | null;
+}
+export interface Timeline {
+  total: number; first: string | null;
+  years: { year: string; total: number; months: { ym: string; total: number; items: TimelineItem[] }[] }[];
+}
+
 export const api = {
   getMe: () => request<User>('/auth/me', { skipAuthRedirect: true }),
   logout: () => request<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
@@ -468,6 +477,8 @@ export const api = {
 
   // 갤러리 이벤트 자막
   getGalleryEvents: () => request<GalleryEvent[]>('/gallery-events'),
+  // 타임라인: 설이가 태어난 날부터 지금까지 달별 큰 일
+  getTimeline: () => request<Timeline>('/timeline'),
   createGalleryEvent: (e: GalleryEventInput) => request<GalleryEvent>('/gallery-events', { method: 'POST', body: JSON.stringify(e) }),
   updateGalleryEvent: (id: number, e: GalleryEventInput) => request<GalleryEvent>(`/gallery-events/${id}`, { method: 'PATCH', body: JSON.stringify(e) }),
   deleteGalleryEvent: (id: number) => request<{ ok: boolean }>(`/gallery-events/${id}`, { method: 'DELETE' }),

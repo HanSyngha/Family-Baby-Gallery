@@ -1,0 +1,75 @@
+/* 타임라인 — 해·달을 따라 내려가는 세로 줄과 큰 일 카드 */
+.tl-page { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--color-bg); color: var(--color-text); z-index: 50; }
+.tl-head { display: flex; align-items: center; gap: 6px; padding: calc(env(safe-area-inset-top, 0px) + 8px) 10px 6px; flex: none; }
+.tl-title { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.tl-title strong { font-size: 17px; font-weight: 800; letter-spacing: -0.02em; }
+.tl-title span { font-size: 12.5px; color: var(--color-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tl-iconBtn { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--color-text); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.tl-iconBtn:active { background: var(--color-surface-active, rgba(0, 0, 0, 0.06)); transform: scale(0.94); }
+
+.tl-years { flex: none; display: flex; gap: 6px; padding: 4px 14px 10px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--color-border-light); }
+.tl-years::-webkit-scrollbar { display: none; }
+.tl-yearChip { flex: none; min-width: 58px; height: 36px; padding: 0 12px; position: relative; border: 1px solid var(--color-border); border-radius: 999px; background: var(--color-surface); color: var(--color-text-secondary); font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background 0.2s, color 0.2s, border-color 0.2s; }
+.tl-yearChip::before { content: ''; position: absolute; inset: -5px 0; }
+.tl-yearChipOn { background: var(--color-primary); border-color: var(--color-primary); color: #fff; }
+
+.tl-body { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 4px 14px calc(env(safe-area-inset-bottom, 0px) + 40px); }
+.tl-year { scroll-margin-top: 4px; padding-top: 14px; }
+.tl-yearHead { position: sticky; top: 0; z-index: 2; display: flex; align-items: baseline; gap: 10px; margin: 0 -14px; padding: 8px 14px 8px; background: color-mix(in srgb, var(--color-bg) 92%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.tl-yearHead b { font-size: 30px; font-weight: 800; letter-spacing: -0.03em; color: var(--color-primary); line-height: 1; }
+.tl-yearHead span { font-size: 13px; color: var(--color-text-secondary); }
+
+/* 세로 줄: 달마다 점 하나 */
+.tl-months { position: relative; margin-left: 7px; padding-left: 18px; border-left: 2px solid var(--color-border); }
+.tl-month { position: relative; padding-bottom: 6px; }
+.tl-monthHead { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; border-radius: 10px; }
+.tl-monthHead:active { background: var(--color-surface-active, rgba(0, 0, 0, 0.06)); }
+.tl-monthHead b { font-size: 16px; font-weight: 800; letter-spacing: -0.02em; }
+.tl-monthHead span { flex: 1; font-size: 12.5px; color: var(--color-text-secondary); }
+.tl-monthHead em { font-style: normal; font-size: 18px; color: var(--color-text-tertiary, var(--color-text-secondary)); }
+.tl-dot { position: absolute; left: -25px; top: 16px; width: 12px; height: 12px; border-radius: 50%; background: var(--color-bg); border: 3px solid var(--color-primary); box-sizing: border-box; }
+
+.tl-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 8px; padding: 2px 0 10px; }
+.tl-item { display: flex; align-items: center; gap: 12px; min-height: 76px; padding: 8px 12px 8px 8px; border: 1px solid var(--color-border-light); border-radius: 16px; background: var(--color-surface); color: inherit; font: inherit; text-align: left; cursor: pointer; box-shadow: var(--shadow-sm); -webkit-tap-highlight-color: transparent; transition: transform 0.15s ease, box-shadow 0.2s ease; animation: tl-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.tl-item:active { transform: scale(0.985); }
+.tl-item-event { border-color: color-mix(in srgb, var(--color-primary) 45%, var(--color-border-light)); background: color-mix(in srgb, var(--color-primary) 5%, var(--color-surface)); }
+.tl-cover { flex: none; width: 60px; height: 60px; border-radius: 12px; overflow: hidden; background: var(--color-surface-hover); display: grid; place-items: center; }
+.tl-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tl-coverEmpty { font-size: 20px; color: var(--color-text-secondary); }
+.tl-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tl-kind { font-size: 11px; font-weight: 700; color: var(--color-primary); letter-spacing: 0.01em; }
+.tl-item-busy .tl-kind { color: var(--color-text-secondary); }
+.tl-name { font-size: 15px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: keep-all; overflow-wrap: anywhere; }
+.tl-date { font-size: 12px; color: var(--color-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@keyframes tl-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+.tl-empty { padding: 72px 20px; text-align: center; color: var(--color-text-secondary); font-size: 14.5px; }
+.tl-retry { margin-top: 14px; min-height: 44px; padding: 0 22px; border: 0; border-radius: 999px; background: var(--color-primary); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.tl-skeleton { padding-top: 24px; display: grid; gap: 10px; }
+.tl-skelCard { height: 76px; border-radius: 16px; background: linear-gradient(100deg, var(--color-surface-hover) 30%, var(--color-surface) 50%, var(--color-surface-hover) 70%); background-size: 220% 100%; animation: tl-shimmer 1.3s linear infinite; }
+@keyframes tl-shimmer { from { background-position: 120% 0; } to { background-position: -100% 0; } }
+
+@media (max-width: 320px) {
+  .tl-body { padding-left: 10px; padding-right: 10px; }
+  .tl-yearHead { margin: 0 -10px; padding-left: 10px; padding-right: 10px; }
+  .tl-yearHead b { font-size: 26px; }
+  .tl-cover { width: 50px; height: 50px; }
+  .tl-name { font-size: 14px; }
+  .tl-item { gap: 9px; padding-right: 8px; }
+}
+@media (min-width: 768px) {
+  .tl-head, .tl-years, .tl-body { padding-left: max(24px, calc((100% - 1400px) / 2)); padding-right: max(24px, calc((100% - 1400px) / 2)); }
+  .tl-yearHead { margin: 0; padding-left: 0; padding-right: 0; }
+  .tl-yearHead b { font-size: 36px; }
+}
+@media (prefers-reduced-motion: reduce) { .tl-item, .tl-skelCard { animation: none; } }
+
+/* 공간 고르기: 우리 이야기(공유) / 내 기록(개인) */
+.tl-scope { flex: none; display: flex; gap: 4px; margin: 2px 14px 8px; padding: 4px; border-radius: 14px; background: var(--color-surface-hover); }
+.tl-scopeBtn { flex: 1; min-height: 40px; border: 0; border-radius: 10px; background: transparent; color: var(--color-text-secondary); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; -webkit-tap-highlight-color: transparent; position: relative; transition: background 0.2s, color 0.2s, box-shadow 0.2s; }
+.tl-scopeBtn::before { content: ''; position: absolute; inset: -4px 0; }
+.tl-scopeOn { background: var(--color-surface); color: var(--color-text); box-shadow: var(--shadow-sm); }
+.tl-item-milestone { border-color: color-mix(in srgb, #C2456B 45%, var(--color-border-light)); background: color-mix(in srgb, #C2456B 6%, var(--color-surface)); }
+.tl-item-milestone .tl-kind { color: #C2456B; }
+.tl-item-milestone .tl-coverEmpty { color: #C2456B; font-size: 24px; }
+@media (min-width: 768px) { .tl-scope { margin-left: max(24px, calc((100% - 1400px) / 2)); margin-right: max(24px, calc((100% - 1400px) / 2)); max-width: 420px; } }
