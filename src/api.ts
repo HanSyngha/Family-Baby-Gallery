@@ -243,6 +243,8 @@ export const api = {
     event: { id: number; title: string; color: string; dayIndex: number; startDate: string; endDate: string } | null;
   }>(`/game/day/${day}`),
   getGameTimeline: () => request<{ birth: string; totalDays: number; days: Record<string, { n: number; v: number }>; events: any[] }>('/game/timeline'),
+  getMediaDates: () => request<{ days: string[]; version: string }>('/media/dates'),
+  getMediaVersion: () => request<{ version: string }>('/media/version'),
   getMediaIds: () => request<{ items: { id: number; filename: string; type: string; createdAt: string }[] }>('/media/ids'),
 
   uploadFile: async (

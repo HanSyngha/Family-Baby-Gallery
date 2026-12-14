@@ -255,7 +255,28 @@ export function registerMediaRoutes(app: FastifyInstance) {
     return { items, nextCursor: rows.length === lim ? makeVideoCursor(rows[rows.length - 1]) : null };
   });
 
-  // 전체 미디어 ID 목록 (랜덤 재생용, 가벼움)
+  // 날짜 이동 달력용: 고유 날짜(YYYY-MM-DD) 목록 + 가벼운 변경 버전
+  const getMediaVersionSig = (): string => {
+    const r = db.prepare(`
+      SELECT COUNT(*) as cnt, COALESCE(MAX(id), 0) as maxId, COALESCE(SUM(id), 0) as sumId,
+        COALESCE(MAX(createdAt), '') as maxCreatedAt,
+        COALESCE(SUM(COALESCE(CAST(strftime('%s', createdAt) AS INTEGER), 0)), 0) as sumTs
+      FROM media
+    `).get() as any;
+    return `${r.cnt}:${r.maxId}:${r.sumId}:${r.maxCreatedAt}:${r.sumTs}`;
+  };
+
+  app.get('/api/media/dates', { preHandler: authenticate }, async () => {
+    const rows = db.prepare('SELECT DISTINCT substr(createdAt, 1, 10) AS d FROM media ORDER BY d DESC').all() as { d: string | null }[];
+    return { days: rows.map(r => r.d).filter((d): d is string => !!d && d.length === 10), version: getMediaVersionSig() };
+  });
+
+  // 변경 여부만 빠르게 확인(앱 복귀 시 onlyIfChanged 용)
+  app.get('/api/media/version', { preHandler: authenticate }, async () => {
+    return { version: getMediaVersionSig() };
+  });
+
+  // 전체 미디어 ID 목록 (랜덤 재생용, 필요할 때만 호출)
   app.get('/api/media/ids', { preHandler: authenticate }, async () => {
     const rows = db.prepare('SELECT id, filename, type, createdAt FROM media ORDER BY createdAt DESC').all();
     return { items: rows };

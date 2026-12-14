@@ -23,6 +23,8 @@ interface Props {
   onLongPress?: (firstId: number) => void;
   isAdmin?: boolean;
   canNote?: boolean;
+  events?: GalleryEvent[];
+  onEventsChange?: () => void;
 }
 
 function formatDateHeader(dateStr: string): string {
@@ -49,16 +51,24 @@ interface DateGroup {
   items: { item: MediaItem; globalIndex: number }[];
 }
 
-export default function MediaGrid({ items, onItemClick, onLoadMore, hasMore, loadMoreError, onRetryLoadMore, onLoadNewer, hasNewer, sort, columns, selectMode, selectedIds, onLongPress, isAdmin, canNote }: Props) {
+export default function MediaGrid({ items, onItemClick, onLoadMore, hasMore, loadMoreError, onRetryLoadMore, onLoadNewer, hasNewer, sort, columns, selectMode, selectedIds, onLongPress, isAdmin, canNote, events: externalEvents, onEventsChange }: Props) {
   const navigate = useNavigate();
   const sentinelRef = useRef<HTMLDivElement>(null);
   const topSentinelRef = useRef<HTMLDivElement>(null);
 
-  // 갤러리 이벤트 자막
-  const [events, setEvents] = useState<GalleryEvent[]>([]);
+  // 갤러리 이벤트 자막 (부모에서 내려주면 중복 조회하지 않음)
+  const [localEvents, setLocalEvents] = useState<GalleryEvent[]>([]);
+  const events = externalEvents ?? localEvents;
   const [editDate, setEditDate] = useState<string | null>(null);
-  const refetchEvents = useCallback(() => { api.getGalleryEvents().then(setEvents).catch(() => {}); }, []);
-  useEffect(() => { refetchEvents(); }, [refetchEvents]);
+  const refetchEvents = useCallback(() => {
+    if (onEventsChange) onEventsChange();
+    else api.getGalleryEvents().then(setLocalEvents).catch(() => {});
+  }, [onEventsChange]);
+  useEffect(() => {
+    if (externalEvents === undefined) {
+      api.getGalleryEvents().then(setLocalEvents).catch(() => {});
+    }
+  }, [externalEvents]);
 
   // 관리자 전용: 날짜별 하루 이야기 일괄 조회
   const [dayNotes, setDayNotes] = useState<Record<string, NoteInfo>>({});
@@ -164,6 +174,7 @@ export default function MediaGrid({ items, onItemClick, onLoadMore, hasMore, loa
       key={item.id}
       item={item}
       index={animIndex}
+      priority={globalIndex < 8}
       onClick={() => onItemClick(globalIndex)}
       selectMode={selectMode}
       selected={selectedIds?.has(item.id)}

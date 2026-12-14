@@ -1,10 +1,12 @@
 import Fastify from 'fastify';
+import fastifyCompress from '@fastify/compress';
 import fastifyStatic from '@fastify/static';
 import fastifyMultipart from '@fastify/multipart';
 import fastifyCookie from '@fastify/cookie';
 import fastifyCors from '@fastify/cors';
 import path from 'path';
 import fs from 'fs';
+import zlib from 'node:zlib';
 import { registerAuthRoutes, reconcileMasterRoles } from './auth.js';
 import { registerMediaRoutes } from './routes/media.js';
 import { registerInteractionRoutes } from './routes/interaction.js';
@@ -21,6 +23,16 @@ const app = Fastify({ logger: true, requestTimeout: 0 });
 // 플러그인 등록
 await app.register(fastifyCors, { origin: true, credentials: true });
 await app.register(fastifyCookie);
+await app.register(fastifyCompress, {
+  global: true,
+  globalDecompression: false,
+  threshold: 1024,
+  encodings: ['br', 'gzip', 'deflate'],
+  zlibOptions: { level: 5 },
+  brotliOptions: { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } },
+  // JSON·JS·CSS·HTML·SVG 등 텍스트 계열만 압축한다. 이미지·영상·HLS·octet-stream·Range(206)은 제외.
+  customTypes: /^(?:text\/(?:html|css|plain|javascript|xml)|application\/(?:javascript|manifest\+json|json)|image\/svg\+xml)(?:;|$)/i,
+});
 await app.register(fastifyMultipart, { limits: { fileSize: 10 * 1024 * 1024 * 1024 } }); // 10GB
 // 청크 업로드용 raw 바이너리 스트림 파서 (메모리 버퍼링 없이 디스크로 직행)
 app.addContentTypeParser('application/octet-stream', (_req, payload, done) => {
@@ -33,7 +45,12 @@ app.addHook('onSend', (request, reply, _payload, done) => {
   // 그 밖의 API(목록·댓글 등 데이터)는 매번 새로 받는다.
   if (request.url.startsWith('/api/') && !reply.hasHeader('Cache-Control')) {
     reply.header('Cache-Control', 'no-store');
-    reply.header('Vary', 'Cookie');
+    const prevVary = reply.getHeader('Vary');
+    if (!prevVary) {
+      reply.header('Vary', 'Cookie');
+    } else if (!String(prevVary).toLowerCase().includes('cookie')) {
+      reply.header('Vary', `${prevVary}, Cookie`);
+    }
   }
   if (request.url === '/sw.js') {
     reply.header('Cache-Control', 'no-cache, no-store');

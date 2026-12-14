@@ -65,7 +65,10 @@ export default function Gallery({ user, onLogout }: Props) {
   const [shuffledItems, setShuffledItems] = useState<{ id: number; filename: string; type: string }[] | null>(null);
   const initialLoad = useRef(false);
   const nextCursorRef = useRef<string | null>(null);
-  const [allMedia, setAllMedia] = useState<{ id: number; filename: string; type: string; createdAt: string }[]>([]);
+  const [allDays, setAllDays] = useState<string[]>([]);
+  const allDaysRef = useRef(allDays);
+  allDaysRef.current = allDays;
+  const mediaVersionRef = useRef<string | null>(null);
   const [jumping, setJumping] = useState(false);
 
   const daysSinceBirth = getDaysSinceBirth();
@@ -126,24 +129,29 @@ export default function Gallery({ user, onLogout }: Props) {
     }
   }, [sort]);
 
-  // 전체 미디어 날짜(달) — 날짜 이동 달력이 '아직 안 불러온 과거 달'도 보여주도록
+  const fetchMediaDates = useCallback(() => {
+    return api.getMediaDates().then(d => {
+      mediaVersionRef.current = d.version;
+      setAllDays(prev => (prev.length === d.days.length && prev.every((x, i) => x === d.days[i]) ? prev : d.days));
+    }).catch(() => {});
+  }, []);
+
+  // 전체 미디어 날짜(달·일) — 날짜 이동 달력이 '아직 안 불러온 과거 달'도 보여주도록 (고유 날짜만 가볍게 조회)
   useEffect(() => {
     let alive = true;
-    api.getMediaIds().then(d => { if (alive) setAllMedia(d.items); }).catch(() => {});
+    api.getMediaDates().then(d => {
+      if (!alive) return;
+      mediaVersionRef.current = d.version;
+      setAllDays(d.days);
+    }).catch(() => {});
     return () => { alive = false; };
   }, []);
 
   const allMonths = useMemo(() => {
     const set = new Set<string>();
-    for (const m of allMedia) { const ym = (m.createdAt || '').slice(0, 7); if (ym) set.add(ym); }
+    for (const d of allDays) { const ym = d.slice(0, 7); if (ym) set.add(ym); }
     return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [allMedia]);
-
-  const allDays = useMemo(() => {
-    const set = new Set<string>();
-    for (const m of allMedia) { const d = (m.createdAt || '').slice(0, 10); if (d) set.add(d); }
-    return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [allMedia]);
+  }, [allDays]);
 
   // 특정 날짜로 '바로' 점프: 서버 커서를 그 날짜로 세팅 → 요청 1번으로 그 지점부터 로드.
   // (예전 방식은 지금~그 날짜까지 페이지를 전부 순차 로드해서 옛날일수록 끝없이 걸렸음)
@@ -180,8 +188,8 @@ export default function Gallery({ user, onLogout }: Props) {
 
   const handleUploaded = useCallback(() => {
     setPollingActive(true);
-    setTimeout(() => loadMore(null, sort, { silent: true }), 1500);
-  }, [loadMore, sort]);
+    setTimeout(() => { loadMore(null, sort, { silent: true }); fetchMediaDates(); }, 1500);
+  }, [loadMore, sort, fetchMediaDates]);
 
   const uploadQueue = useUploadQueue(handleUploaded);
   const { columns, bind: bindPinch } = usePinchColumns();
@@ -189,7 +197,8 @@ export default function Gallery({ user, onLogout }: Props) {
   const gridRef = useRef<HTMLElement>(null);
   const [installPrompt, setInstallPrompt] = useState<any>(null);
   const [events, setEvents] = useState<GalleryEvent[]>([]);
-  useEffect(() => { api.getGalleryEvents().then(setEvents).catch(() => {}); }, []);
+  const refetchEvents = useCallback(() => { api.getGalleryEvents().then(setEvents).catch(() => {}); }, []);
+  useEffect(() => { refetchEvents(); }, [refetchEvents]);
   // 빠른 날짜 이동: 그리드의 가장 가까운 스크롤 부모
   const getScrollEl = useCallback((): HTMLElement | null => {
     let el = gridRef.current as HTMLElement | null;
@@ -225,21 +234,22 @@ export default function Gallery({ user, onLogout }: Props) {
   useEffect(() => {
     if (processing.justFinished) {
       loadMore(null, sort, { silent: true });
+      fetchMediaDates();
       setPollingActive(false);
     }
-  }, [processing.justFinished, loadMore, sort]);
+  }, [processing.justFinished, loadMore, sort, fetchMediaDates]);
 
   const handleRetryLoad = useCallback(() => {
     setLoading(true);
     setLoadError(false);
-    if (allMedia.length === 0) {
-      api.getMediaIds().then(d => setAllMedia(d.items)).catch(() => {});
+    if (allDaysRef.current.length === 0) {
+      fetchMediaDates();
     }
     if (events.length === 0) {
-      api.getGalleryEvents().then(setEvents).catch(() => {});
+      refetchEvents();
     }
     loadMore(null, sort).finally(() => setLoading(false));
-  }, [loadMore, sort, allMedia.length, events.length]);
+  }, [loadMore, sort, events.length, fetchMediaDates, refetchEvents]);
 
   const handleSortChange = useCallback((newSort: SortMode) => {
     if (newSort === sort && !loadError) return;
@@ -303,7 +313,7 @@ export default function Gallery({ user, onLogout }: Props) {
     const activeList = shuffledItemsRef.current ?? itemsRef.current;
     const nextLen = activeList.filter(i => i.id !== id).length;
     setItems(prev => prev.filter(i => i.id !== id));
-    setAllMedia(prev => prev.filter(m => m.id !== id));
+    fetchMediaDates();
     if (shuffledItemsRef.current) {
       setShuffledItems(prev => {
         if (!prev) return null;
@@ -317,7 +327,7 @@ export default function Gallery({ user, onLogout }: Props) {
     } else {
       setLightboxIndex(prev => (prev === null ? null : Math.min(prev, nextLen - 1)));
     }
-  }, []);
+  }, [fetchMediaDates]);
 
   const handleDelete = useCallback(async (id: number) => {
     await api.deleteMedia(id);
@@ -366,11 +376,19 @@ export default function Gallery({ user, onLogout }: Props) {
   // 서버 기준으로 현재 구간을 다시 불러와 날짜 그룹·사진 순서·스크러버를 즉시 맞춘다.
   const refreshList = useCallback(async (opts?: { edited?: { id: number; createdAt: string }; onlyIfChanged?: boolean }) => {
     const gen = ++listGenRef.current;
-    const idsPromise = api.getMediaIds().then(d => {
-      setAllMedia(prev => (sameMediaOrder(prev, d.items) ? prev : d.items));
-    }).catch(() => {});
 
     try {
+      if (opts?.onlyIfChanged && sort === 'recent' && itemsRef.current.length > 0 && mediaVersionRef.current !== null) {
+        const vData = await api.getMediaVersion();
+        if (gen !== listGenRef.current) return;
+        lastSyncAtRef.current = Date.now();
+        if (vData.version === mediaVersionRef.current) {
+          return;
+        }
+        mediaVersionRef.current = vData.version;
+      }
+
+      const datesPromise = fetchMediaDates();
       let freshItems: MediaItem[] = [];
       let freshNext: string | null = null;
       let freshPrev: string | null = null;
@@ -423,7 +441,7 @@ export default function Gallery({ user, onLogout }: Props) {
 
       lastSyncAtRef.current = Date.now();
       if (opts?.onlyIfChanged && sameMediaOrder(itemsRef.current, freshItems)) {
-        await idsPromise;
+        await datesPromise;
         return;
       }
 
@@ -445,9 +463,9 @@ export default function Gallery({ user, onLogout }: Props) {
           }
         }
       }
-      await idsPromise;
+      await datesPromise;
     } catch { /* 네트워크 일시 오류는 무시 */ }
-  }, [sort]);
+  }, [sort, fetchMediaDates]);
 
   const handleDateChange = useCallback(async (id: number, createdAt: string) => {
     await refreshList({ edited: { id, createdAt } });
@@ -849,6 +867,8 @@ export default function Gallery({ user, onLogout }: Props) {
             onLongPress={canShare ? enterSelectMode : undefined}
             isAdmin={user.role === 'master'}
             canNote={!!user.notesEnabled}
+            events={events}
+            onEventsChange={refetchEvents}
           />
         )}
 
