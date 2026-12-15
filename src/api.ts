@@ -248,6 +248,8 @@ export interface XmasState {
   placedToday: boolean;
   todayOrnamentId: number | null;
   todaySticker: XmasSticker | null;
+  /** 오늘 고를 수 있는 스티커(최대 5장). 옛 서버 응답에는 없을 수 있다. */
+  todayChoices?: XmasSticker[];
 }
 
 export const api = {

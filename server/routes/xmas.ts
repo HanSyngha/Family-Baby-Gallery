@@ -65,13 +65,16 @@ function todayKst(): string {
   return nowKst().slice(0, 10);
 }
 
-function pickTodaySticker(userId: number, today: string, list: StickerEntry[], placedFiles: Set<string>): StickerEntry | null {
-  if (list.length === 0) return null;
-  const unplaced = list.filter(s => !placedFiles.has(s.file));
-  const pool = unplaced.length > 0 ? unplaced : list;
-  const digest = crypto.createHash('sha256').update(`${userId}:${today}:xmas2026`).digest();
-  const idx = digest.readUInt32BE(0) % pool.length;
-  return pool[idx];
+const CHOICES_PER_DAY = 5;
+
+/** 오늘 이 사람이 고를 수 있는 스티커 5장 — 사람·날짜로 정해져 하루 동안 같다. 아직 안 달린 것 우선. */
+function pickTodayChoices(userId: number, today: string, list: StickerEntry[], placedFiles: Set<string>): StickerEntry[] {
+  const rank = (s: StickerEntry) =>
+    crypto.createHash('sha256').update(`${userId}:${today}:xmas2026:${s.file}`).digest().readUInt32BE(0);
+  const byRank = (a: StickerEntry, b: StickerEntry) => rank(a) - rank(b);
+  const unplaced = list.filter(s => !placedFiles.has(s.file)).sort(byRank);
+  const placed = list.filter(s => placedFiles.has(s.file)).sort(byRank);
+  return [...unplaced, ...placed].slice(0, CHOICES_PER_DAY);
 }
 
 export function registerXmasRoutes(app: FastifyInstance) {
@@ -111,6 +114,7 @@ export function registerXmasRoutes(app: FastifyInstance) {
         placedToday: false,
         todayOrnamentId: null,
         todaySticker: null,
+        todayChoices: [],
       };
     }
 
@@ -151,9 +155,10 @@ export function registerXmasRoutes(app: FastifyInstance) {
     });
 
     const placedToday = todayOrnamentId !== null;
-    const todaySticker = placedToday
-      ? null
-      : pickTodaySticker(user.userId, today, manifest.list, placedFiles);
+    const todayChoices = placedToday
+      ? []
+      : pickTodayChoices(user.userId, today, manifest.list, placedFiles);
+    const todaySticker = todayChoices[0] ?? null;
 
     return {
       active,
@@ -163,6 +168,7 @@ export function registerXmasRoutes(app: FastifyInstance) {
       placedToday,
       todayOrnamentId,
       todaySticker,
+      todayChoices,
     };
   });
 

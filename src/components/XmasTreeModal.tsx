@@ -46,6 +46,10 @@ export default function XmasTreeModal({ initialData, onUpdate, onClose }: Props)
   const [selected, setSelected] = useState<XmasOrnament | null>(null);
   const [justPlacedId, setJustPlacedId] = useState<number | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  // 오늘 고를 수 있는 스티커 중 지금 고른 것, 끌어 옮기는 중인 스티커(손가락 위치)
+  const [pickedFile, setPickedFile] = useState<string | null>(null);
+  const [drag, setDrag] = useState<{ file: string; x: number; y: number } | null>(null);
+  const dragStart = useRef<{ file: string; x: number; y: number; moved: boolean } | null>(null);
 
   useBackClose(true, onClose, 'xmas-tree');
 
@@ -77,27 +81,60 @@ export default function XmasTreeModal({ initialData, onUpdate, onClose }: Props)
     }
   }, [onUpdate]);
 
-  const canPlace = !data.placedToday && !!data.todaySticker && !busy;
+  const choices = data.todayChoices?.length ? data.todayChoices : (data.todaySticker ? [data.todaySticker] : []);
+  const picked = choices.find(c => c.file === pickedFile) ?? choices[0] ?? null;
+  const canPlace = !data.placedToday && !!picked && !busy;
 
-  const handleStageClick = async (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!canPlace || !data.todaySticker || !stageRef.current) return;
+  const handleStageClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (picked) void placeAt(picked.file, e.clientX, e.clientY);
+  };
+
+  // 스티커를 끌어다 트리에 놓기(짧게 누르기만 하면 '고르기')
+  const onChoiceDown = (file: string) => (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (busy) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragStart.current = { file, x: e.clientX, y: e.clientY, moved: false };
+    setPickedFile(file);
+  };
+  const onChoiceMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const s = dragStart.current;
+    if (!s) return;
+    if (!s.moved && Math.hypot(e.clientX - s.x, e.clientY - s.y) < 8) return;
+    s.moved = true;
+    setDrag({ file: s.file, x: e.clientX, y: e.clientY });
+  };
+  const onChoiceUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const s = dragStart.current;
+    dragStart.current = null;
+    setDrag(null);
+    if (!s || !s.moved) return;
+    const rect = stageRef.current?.getBoundingClientRect();
+    if (rect && e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
+      void placeAt(s.file, e.clientX, e.clientY);
+    }
+  };
+  const onChoiceCancel = () => { dragStart.current = null; setDrag(null); };
+
+  const placeAt = async (file: string, clientX: number, clientY: number) => {
+    if (data.placedToday || busy || !stageRef.current) return;
     const rect = stageRef.current.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
 
-    const rawX = (e.clientX - rect.left) / rect.width;
-    const rawY = (e.clientY - rect.top) / rect.height;
+    const rawX = (clientX - rect.left) / rect.width;
+    const rawY = (clientY - rect.top) / rect.height;
     const x = Math.min(0.92, Math.max(0.08, rawX));
     const y = Math.min(0.88, Math.max(0.10, rawY));
 
     setBusy(true);
     try {
-      const created = await api.addXmasOrnament(data.todaySticker.file, x, y);
+      const created = await api.addXmasOrnament(file, x, y);
       const next: XmasState = {
         ...data,
         ornaments: [...data.ornaments, created],
         placedToday: true,
         todayOrnamentId: created.id,
         todaySticker: null,
+        todayChoices: [],
       };
       setData(next);
       onUpdate(next);
@@ -132,6 +169,14 @@ export default function XmasTreeModal({ initialData, onUpdate, onClose }: Props)
 
   return (
     <div className={styles.overlay} role="dialog" aria-modal="true" aria-label="설이 크리스마스 트리 꾸미기">
+      {drag && (
+        <img
+          src={api.xmasStickerUrl(drag.file)}
+          alt=""
+          className={styles.dragGhost}
+          style={{ left: drag.x, top: drag.y }}
+        />
+      )}
       <div className={styles.snow} aria-hidden="true" />
 
       <div className={styles.shell}>
@@ -161,20 +206,29 @@ export default function XmasTreeModal({ initialData, onUpdate, onClose }: Props)
         {/* 본문: 안내 카드 + 트리 */}
         <div className={styles.body}>
           <section className={styles.sidePanel}>
-            {!data.placedToday && data.todaySticker ? (
-              <div className={styles.todayCard}>
-                <div className={styles.todayStickerBox}>
-                  <img
-                    src={api.xmasStickerUrl(data.todaySticker.file)}
-                    alt={`오늘의 설이 ${data.todaySticker.day}일 스티커`}
-                    className={styles.todayStickerImg}
-                  />
-                  <span className={styles.todayDayBadge}>설이 {data.todaySticker.day}일</span>
+            {!data.placedToday && picked ? (
+              <div className={styles.choiceCard}>
+                <p className={styles.todayPrompt}>설이를 하나 골라 트리로 끌어다 놓으세요</p>
+                <div className={styles.choiceRow} role="radiogroup" aria-label="오늘 달 설이 스티커 고르기">
+                  {choices.map(c => (
+                    <button
+                      key={c.file}
+                      type="button"
+                      role="radio"
+                      aria-checked={picked.file === c.file}
+                      aria-label={`설이 ${c.day}일 스티커`}
+                      className={`${styles.choiceBtn} ${picked.file === c.file ? styles.choiceBtnOn : ''} ${drag?.file === c.file ? styles.choiceBtnDragging : ''}`}
+                      onPointerDown={onChoiceDown(c.file)}
+                      onPointerMove={onChoiceMove}
+                      onPointerUp={onChoiceUp}
+                      onPointerCancel={onChoiceCancel}
+                    >
+                      <img src={api.xmasStickerUrl(c.file)} alt="" className={styles.choiceImg} draggable={false} />
+                      <span className={styles.choiceDay}>{c.day}일</span>
+                    </button>
+                  ))}
                 </div>
-                <div className={styles.todayText}>
-                  <span className={styles.todayLabel}>오늘의 설이 스티커</span>
-                  <p className={styles.todayPrompt}>트리에서 달고 싶은 자리를 눌러 주세요</p>
-                </div>
+                <p className={styles.choiceHint}>끌기 어려우면 고른 뒤 트리에서 자리를 눌러도 돼요</p>
               </div>
             ) : (
               <div className={styles.doneCard}>
