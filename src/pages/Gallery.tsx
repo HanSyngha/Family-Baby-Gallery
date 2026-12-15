@@ -1,16 +1,17 @@
 import { useNavigate } from 'react-router-dom';
 import { takeGalleryReturn } from '../lib/galleryReturn';
-import { useState, useCallback, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
+import { useState, useCallback, useEffect, useLayoutEffect, useRef, useMemo, lazy, Suspense } from 'react';
 import { api, type User, type MediaItem, type GalleryEvent } from '../api';
+import { getViewerHighResWidth, loadHls } from '../lib/viewerPreload';
 import { useUploadQueue } from '../hooks/useUploadQueue';
 import { useProcessingStatus } from '../hooks/useProcessingStatus';
 import { usePinchColumns } from '../hooks/usePinchColumns';
 import { usePushNotification } from '../hooks/usePushNotification';
 import { useBackClose } from '../hooks/useBackClose';
 import MediaGrid from '../components/MediaGrid';
-import MediaViewer from '../components/MediaViewer';
-import UploadModal from '../components/UploadModal';
-import Admin from './Admin';
+const MediaViewer = lazy(() => import('../components/MediaViewer'));
+const UploadModal = lazy(() => import('../components/UploadModal'));
+const Admin = lazy(() => import('./Admin'));
 import DateScrubber from '../components/DateScrubber';
 import styles from './Gallery.module.css';
 import Icon from '../components/ui/Icon';
@@ -62,7 +63,13 @@ export default function Gallery({ user, onLogout }: Props) {
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [sharing, setSharing] = useState(false);
-  const [shuffledItems, setShuffledItems] = useState<{ id: number; filename: string; type: string }[] | null>(null);
+  const [shuffledItems, setShuffledItems] = useState<MediaItem[] | null>(null);
+  const [randomSession, setRandomSession] = useState<{ seed: string; nextCursor: string | null } | null>(null);
+  const randomSessionRef = useRef<{ seed: string; nextCursor: string | null } | null>(null);
+  randomSessionRef.current = randomSession;
+  const loadingMoreRandomRef = useRef(false);
+  const prefetchedRandomRef = useRef<{ seed: string; items: MediaItem[]; nextCursor: string | null; version: string | null } | null>(null);
+  const prefetchingRandomRef = useRef(false);
   const initialLoad = useRef(false);
   const nextCursorRef = useRef<string | null>(null);
   const [allDays, setAllDays] = useState<string[]>([]);
@@ -187,6 +194,7 @@ export default function Gallery({ user, onLogout }: Props) {
   const processing = useProcessingStatus(pollingActive);
 
   const handleUploaded = useCallback(() => {
+    prefetchedRandomRef.current = null;
     setPollingActive(true);
     setTimeout(() => { loadMore(null, sort, { silent: true }); fetchMediaDates(); }, 1500);
   }, [loadMore, sort, fetchMediaDates]);
@@ -233,11 +241,69 @@ export default function Gallery({ user, onLogout }: Props) {
 
   useEffect(() => {
     if (processing.justFinished) {
+      prefetchedRandomRef.current = null;
       loadMore(null, sort, { silent: true });
       fetchMediaDates();
       setPollingActive(false);
     }
   }, [processing.justFinished, loadMore, sort, fetchMediaDates]);
+
+  // 갤러리가 한가할 때 뷰어 청크·hls.js(영상 있을 때)·무작위 첫 묶음(첫 장 1장만 이미지 프리로드) 준비
+  useEffect(() => {
+    if (loading || items.length === 0) return;
+    let cancelled = false;
+    const hasVideo = items.some(i => i.type === 'video');
+    const runIdle = () => {
+      if (cancelled) return;
+      void import('../components/MediaViewer');
+      if (hasVideo) void loadHls();
+      if (!prefetchedRandomRef.current && !prefetchingRandomRef.current && lightboxIndexRef.current === null) {
+        prefetchingRandomRef.current = true;
+        const verAtStart = mediaVersionRef.current;
+        api.getMediaRandom({ limit: 30 })
+          .then(res => {
+            if (cancelled || res.items.length === 0) return;
+            if (verAtStart !== null && mediaVersionRef.current !== null && mediaVersionRef.current !== verAtStart) return;
+            prefetchedRandomRef.current = {
+              seed: res.seed,
+              items: res.items,
+              nextCursor: res.nextCursor,
+              version: mediaVersionRef.current,
+            };
+            const first = res.items[0];
+            const img = new Image();
+            img.src = first.type === 'video'
+              ? api.thumbUrl(first.id, first.filename, 640)
+              : api.thumbUrl(first.id, first.filename, getViewerHighResWidth());
+          })
+          .catch(() => {})
+          .finally(() => { prefetchingRandomRef.current = false; });
+      }
+    };
+    let timer: number | undefined;
+    let idleId: number | undefined;
+    const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+    const cic = (window as unknown as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback;
+    const schedule = (delayMs: number) => {
+      timer = window.setTimeout(() => {
+        if (cancelled) return;
+        if (ric) idleId = ric(runIdle, { timeout: 2500 });
+        else runIdle();
+      }, delayMs);
+    };
+    const onLoad = () => schedule(800);
+    if (document.readyState === 'complete') {
+      schedule(1200);
+    } else {
+      window.addEventListener('load', onLoad, { once: true });
+    }
+    return () => {
+      cancelled = true;
+      window.removeEventListener('load', onLoad);
+      if (timer !== undefined) window.clearTimeout(timer);
+      if (idleId !== undefined) cic?.(idleId);
+    };
+  }, [loading, items.length > 0]);
 
   const handleRetryLoad = useCallback(() => {
     setLoading(true);
@@ -310,6 +376,7 @@ export default function Gallery({ user, onLogout }: Props) {
 
   // 목록·뷰어에서 한 장을 뺀다(지웠을 때, 다른 기기에서 이미 지워진 걸 알았을 때).
   const removeLocal = useCallback((id: number) => {
+    prefetchedRandomRef.current = null;
     const activeList = shuffledItemsRef.current ?? itemsRef.current;
     const nextLen = activeList.filter(i => i.id !== id).length;
     setItems(prev => prev.filter(i => i.id !== id));
@@ -445,6 +512,7 @@ export default function Gallery({ user, onLogout }: Props) {
         return;
       }
 
+      prefetchedRandomRef.current = null;
       setItems(freshItems);
       setNextCursor(freshNext);
       nextCursorRef.current = freshNext;
@@ -561,32 +629,57 @@ export default function Gallery({ user, onLogout }: Props) {
   const closeLightbox = useCallback(() => {
     setLightboxIndex(null);
     setShuffledItems(null);
+    setRandomSession(null);
+    loadingMoreRandomRef.current = false;
   }, []);
 
   const startRandomSlideshow = useCallback(async () => {
+    const cached = prefetchedRandomRef.current;
+    if (cached && cached.items.length > 0 && cached.version === mediaVersionRef.current) {
+      prefetchedRandomRef.current = null;
+      setShuffledItems(cached.items);
+      setRandomSession({ seed: cached.seed, nextCursor: cached.nextCursor });
+      setLightboxIndex(0);
+      return;
+    }
+    prefetchedRandomRef.current = null;
     try {
-      const data = await api.getMediaIds();
-      const arr = data.items;
-      if (arr.length === 0) return;
-      // Fisher-Yates shuffle x3
-      for (let round = 0; round < 3; round++) {
-        for (let i = arr.length - 1; i > 0; i--) {
-          const j = Math.floor(Math.random() * (i + 1));
-          [arr[i], arr[j]] = [arr[j], arr[i]];
-        }
-      }
-      setShuffledItems(arr);
+      const res = await api.getMediaRandom({ limit: 30 });
+      if (res.items.length === 0) return;
+      setShuffledItems(res.items);
+      setRandomSession({ seed: res.seed, nextCursor: res.nextCursor });
       setLightboxIndex(0);
     } catch {
       showToast('랜덤 재생을 시작하지 못했어요');
     }
   }, []);
 
+  const handleLoadMoreRandom = useCallback(() => {
+    const sess = randomSessionRef.current;
+    if (!sess || !sess.nextCursor || loadingMoreRandomRef.current) return;
+    loadingMoreRandomRef.current = true;
+    const { seed, nextCursor: cur } = sess;
+    api.getMediaRandom({ seed, cursor: cur, limit: 30 })
+      .then(res => {
+        if (randomSessionRef.current?.seed !== seed) return;
+        setShuffledItems(prev => {
+          if (!prev) return prev;
+          const have = new Set(prev.map(i => i.id));
+          const fresh = res.items.filter(i => !have.has(i.id));
+          return fresh.length ? [...prev, ...fresh] : prev;
+        });
+        setRandomSession(prev => (prev && prev.seed === seed ? { seed, nextCursor: res.nextCursor } : prev));
+      })
+      .catch(() => {})
+      .finally(() => { loadingMoreRandomRef.current = false; });
+  }, []);
+
   // 선택한 항목만 무한 반복 재생
   const playSelected = useCallback(() => {
     const sel = items.filter(i => selectedIds.has(i.id));
     if (sel.length === 0) return;
-    setShuffledItems(sel as any);
+    setRandomSession(null);
+    setShuffledItems(sel);
     setLightboxIndex(0);
     exitSelectMode();
   }, [items, selectedIds, exitSelectMode]);
@@ -962,36 +1055,43 @@ export default function Gallery({ user, onLogout }: Props) {
         </div>
       )}
 
-      {lightboxIndex !== null && ((shuffledItems as any) ?? items)[lightboxIndex] && (
-        <MediaViewer
-          items={(shuffledItems as any) ?? items}
-          index={lightboxIndex}
-          user={user}
-          onClose={closeLightbox}
-          onNavigate={setLightboxIndex}
-          onDelete={handleDelete}
-          onGone={handleGone}
-          onLikeToggle={handleLikeToggle}
-          onFavoriteToggle={handleFavoriteToggle}
-          onDateChange={handleDateChange}
-          onCommentCountChange={handleCommentCountChange}
-          onNoteChange={handleNoteChange}
-          initialSlideshow={!!shuffledItems}
-          hasMore={!shuffledItems && !!nextCursor}
-          onLoadMore={handleLoadMore}
-        />
+      {lightboxIndex !== null && (shuffledItems ?? items)[lightboxIndex] && (
+        <Suspense fallback={null}>
+          <MediaViewer
+            items={shuffledItems ?? items}
+            index={lightboxIndex}
+            user={user}
+            onClose={closeLightbox}
+            onNavigate={setLightboxIndex}
+            onDelete={handleDelete}
+            onGone={handleGone}
+            onLikeToggle={handleLikeToggle}
+            onFavoriteToggle={handleFavoriteToggle}
+            onDateChange={handleDateChange}
+            onCommentCountChange={handleCommentCountChange}
+            onNoteChange={handleNoteChange}
+            initialSlideshow={!!shuffledItems}
+            hasMore={randomSession ? !!randomSession.nextCursor : (!shuffledItems && !!nextCursor)}
+            onLoadMore={randomSession ? handleLoadMoreRandom : handleLoadMore}
+            events={events}
+          />
+        </Suspense>
       )}
 
       {showUpload && (
-        <UploadModal
-          uploadQueue={uploadQueue}
-          onClose={closeUpload}
-        />
+        <Suspense fallback={null}>
+          <UploadModal
+            uploadQueue={uploadQueue}
+            onClose={closeUpload}
+          />
+        </Suspense>
       )}
 
       {showAdmin && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 1200, background: 'var(--color-bg)', overflowY: 'auto' }}>
-          <Admin user={user} onBack={() => setShowAdmin(false)} />
+          <Suspense fallback={null}>
+            <Admin user={user} onBack={() => setShowAdmin(false)} />
+          </Suspense>
         </div>
       )}
     </div>

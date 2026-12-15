@@ -1,9 +1,10 @@
 import { lazy, Suspense } from 'react';
 import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from './hooks/useAuth';
-import Login from './pages/Login';
 import Gallery from './pages/Gallery';
 import { ToastHost } from './components/ui/Toast';
+
+const Login = lazy(() => import('./pages/Login'));
 
 // 게임은 갤러리만 쓰는 사람이 번들을 안 받게 분리한다.
 const Game = lazy(() => import('./pages/Game'));
@@ -82,7 +83,7 @@ export default function App() {
     <>
       <ToastHost />
       <Routes>
-        <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
+        <Route path="/login" element={user ? <Navigate to="/" replace /> : <Suspense fallback={null}><Login /></Suspense>} />
         <Route path="/game" element={user ? <GameRoute user={user} /> : <Navigate to="/login" replace />} />
         <Route
           path="/story/:date"

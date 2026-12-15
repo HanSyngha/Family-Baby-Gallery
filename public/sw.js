@@ -1,20 +1,42 @@
-// v4 - 무한 리로드 수정
-const SW_VERSION = 4;
+// v5 - 해시 붙은 /assets/*만 cache-first, index.html·API는 네트워크 그대로
+const CACHE_VERSION = 'v5';
+const CACHE_NAME = `peanut-share-assets-${CACHE_VERSION}`;
 
-self.addEventListener('install', (event) => {
+self.addEventListener('install', () => {
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((names) => Promise.all(names.map((name) => caches.delete(name))))
+    caches.keys()
+      .then((names) => Promise.all(names.filter((n) => n !== CACHE_NAME).map((n) => caches.delete(n))))
       .then(() => self.clients.claim())
   );
 });
 
-// API는 가로채지 않는다 — 서버가 정한 캐시 헤더를 브라우저가 그대로 따른다
-// (목록·댓글 같은 데이터는 no-store, 사진·영상은 파일명이 UUID라 1년 immutable).
-self.addEventListener('fetch', () => {});
+// 빌드 해시가 붙은 /assets/* 앱 코드만 cache-first.
+// index.html·API(사진 목록·미디어 등)는 가로채지 않고 브라우저가 서버 헤더를 그대로 따른다.
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+  if (!url.pathname.startsWith('/assets/')) return;
+
+  event.respondWith(
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.match(request).then((cached) => {
+        if (cached) return cached;
+        return fetch(request).then((response) => {
+          if (response.ok) {
+            cache.put(request, response.clone());
+          }
+          return response;
+        });
+      })
+    )
+  );
+});
 
 // Service Worker for Push Notifications
 self.addEventListener('push', (event) => {

@@ -53,13 +53,31 @@ export async function processImage(filename: string): Promise<ProcessResult> {
   const originalPath = path.join(DATA_DIR, 'originals', filename);
   const thumbPath = path.join(DATA_DIR, 'thumbnails', filename + '.webp');
 
-  const metadata = await sharp(originalPath).metadata();
+  const metadata = await sharp(originalPath, { failOn: 'none' }).metadata();
 
-  await sharp(originalPath)
+  await sharp(originalPath, { failOn: 'none' })
     .rotate() // EXIF 기반 자동 회전
     .resize(300, 300, { fit: 'inside', withoutEnlargement: true })
     .webp({ quality: 80 })
     .toFile(thumbPath);
+
+  // 새 업로드 사진은 그리드(640)·모바일 뷰어(1280) 파생본을 미리 만들어 첫 열기 즉석 리사이즈 지연을 없앤다.
+  const derivDir = path.join(DATA_DIR, 'derivatives');
+  try {
+    fs.mkdirSync(derivDir, { recursive: true });
+    for (const w of [640, 1280] as const) {
+      const out = path.join(derivDir, `${filename}.${w}.webp`);
+      if (!fs.existsSync(out)) {
+        await sharp(originalPath, { failOn: 'none' })
+          .rotate()
+          .resize(w, w, { fit: 'inside', withoutEnlargement: true })
+          .webp({ quality: 82, effort: 4 })
+          .toFile(out);
+      }
+    }
+  } catch (err) {
+    console.warn(`[processImage] ${filename} 파생본 미리 생성 실패(무시):`, err instanceof Error ? err.message : err);
+  }
 
   // EXIF 촬영 날짜 추출
   const exif = metadata.exif;
@@ -146,7 +164,7 @@ function fitDims(w: number, h: number): { w: number; h: number } | null {
 }
 
 const HLS_ARGS = [
-  '-hls_time', '4',
+  '-hls_time', '2',
   '-hls_list_size', '0',
   '-hls_segment_type', 'fmp4',
   '-hls_segment_filename', 'seg%03d.m4s',
@@ -174,7 +192,7 @@ async function buildHls(filename: string, info: VideoInfo, transcode: boolean): 
   const fit = info.width && info.height ? fitDims(info.width, info.height) : null;
   const tw = fit ? fit.w : (info.width ? even(info.width) : 1920);
   const th = fit ? fit.h : (info.height ? even(info.height) : 1080);
-  const KF = 'expr:gte(t,n_forced*4)'; // 4초마다 키프레임 → 세그먼트 경계 정렬
+  const KF = 'expr:gte(t,n_forced*2)'; // 2초마다 키프레임 → 첫 조각 크기 절반·재생 시작 단축
 
   // 1) 하드웨어 가속 (Intel VAAPI): HEVC 디코드 → 스케일 → H.264 인코드 모두 GPU
   try {
@@ -213,20 +231,29 @@ export async function processVideo(filename: string): Promise<ProcessResult> {
 
   const info = await probeVideo(originalPath);
 
-  // 첫 프레임 추출 → WebP 썸네일
+  // 첫 프레임 추출 → 640px 포스터 + 300px 썸네일을 한 번에 생성 (첫 열기 ffmpeg 즉석 호출 방지)
   const tmpFrame = path.join(DATA_DIR, 'thumbnails', filename + '_tmp.jpg');
   try {
     await execFileAsync('ffmpeg', [
       '-i', originalPath,
       '-vframes', '1',
-      '-vf', 'scale=300:-1',
+      '-vf', 'scale=640:-2',
       '-y',
       tmpFrame,
     ], FF_OPTS);
 
     await sharp(tmpFrame)
+      .resize(300, 300, { fit: 'inside', withoutEnlargement: true })
       .webp({ quality: 80 })
       .toFile(thumbPath);
+
+    try {
+      const derivDir = path.join(DATA_DIR, 'derivatives');
+      fs.mkdirSync(derivDir, { recursive: true });
+      await sharp(tmpFrame)
+        .webp({ quality: 82, effort: 4 })
+        .toFile(path.join(derivDir, `${filename}.640.webp`));
+    } catch {}
   } finally {
     if (fs.existsSync(tmpFrame)) fs.unlinkSync(tmpFrame);
   }

@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useState,
   useEffect,
   useLayoutEffect,
@@ -20,7 +22,7 @@ import {
   type DayNotePhoto,
 } from '../api';
 import { useBackClose } from '../hooks/useBackClose';
-import MediaViewer from '../components/MediaViewer';
+const MediaViewer = lazy(() => import('../components/MediaViewer'));
 import { showToast } from '../components/ui/Toast';
 import {
   MAX_STORY_LEN,
@@ -1540,17 +1542,19 @@ export default function DayStory({ user }: Props) {
 
       {/* 읽기 모드 사진 뷰어 */}
       {viewerIndex !== null && viewerItems[viewerIndex] && (
-        <MediaViewer
-          items={viewerItems}
-          index={viewerIndex}
-          user={user}
-          onClose={closeViewer}
-          onNavigate={setViewerIndex}
-          onDelete={handleViewerDelete}
-          onLikeToggle={() => {}}
-          onFavoriteToggle={() => {}}
-          onDateChange={() => {}}
-        />
+        <Suspense fallback={null}>
+          <MediaViewer
+            items={viewerItems}
+            index={viewerIndex}
+            user={user}
+            onClose={closeViewer}
+            onNavigate={setViewerIndex}
+            onDelete={handleViewerDelete}
+            onLikeToggle={() => {}}
+            onFavoriteToggle={() => {}}
+            onDateChange={() => {}}
+          />
+        </Suspense>
       )}
     </div>
   );

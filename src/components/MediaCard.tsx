@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import type { MediaItem } from '../api';
 import { api } from '../api';
+import { rememberLoadedThumb, prefetchMediaOnIntent } from '../lib/viewerPreload';
 import { avatarColor, avatarInitial } from './avatar';
 import styles from './MediaCard.module.css';
 
@@ -41,13 +42,14 @@ export default function MediaCard({ item, index = 0, priority, onClick, selectMo
   const didLongPress = useRef(false);
 
   const handlePointerDown = useCallback(() => {
+    if (!selectMode) prefetchMediaOnIntent(item);
     if (!onLongPress || selectMode) return;
     didLongPress.current = false;
     longPressTimer.current = setTimeout(() => {
       didLongPress.current = true;
       onLongPress();
     }, 500);
-  }, [onLongPress, selectMode]);
+  }, [onLongPress, selectMode, item]);
 
   const handlePointerUp = useCallback(() => {
     if (longPressTimer.current) {
@@ -84,7 +86,10 @@ export default function MediaCard({ item, index = 0, priority, onClick, selectMo
           fetchPriority={priority ? 'high' : undefined}
           decoding="async"
           className={`${styles.image} ${loaded ? styles.loaded : ''}`}
-          onLoad={() => setLoaded(true)}
+          onLoad={e => {
+            rememberLoadedThumb(item.id, e.currentTarget.currentSrc || src);
+            setLoaded(true);
+          }}
         />
         {!loaded && <div className={styles.placeholder} />}
 

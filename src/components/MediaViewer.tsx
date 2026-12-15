@@ -1,6 +1,7 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, type ReactNode } from 'react';
-import Hls from 'hls.js';
+import type HlsType from 'hls.js';
 import { api, type GalleryEvent, type MediaItem, type NoteInfo, type User } from '../api';
+import { getViewerHighResWidth, getLoadedThumb, loadHls } from '../lib/viewerPreload';
 import { useBackClose } from '../hooks/useBackClose';
 import Comments from './Comments';
 import NoteSheet from './NoteSheet';
@@ -34,6 +35,7 @@ interface Props {
   initialSlideshow?: boolean;
   hasMore?: boolean;
   onLoadMore?: () => void;
+  events?: GalleryEvent[];
 }
 
 type SheetKind = null | 'comments' | 'more' | 'share' | 'note';
@@ -130,11 +132,6 @@ function formatTime(sec: number): string {
   return `${m}:${s}`;
 }
 
-function getHighResWidth(): 1280 | 2048 {
-  if (typeof window === 'undefined') return 1280;
-  return window.devicePixelRatio >= 2 || window.innerWidth >= 1280 ? 2048 : 1280;
-}
-
 function isEditableEvent(e: KeyboardEvent): boolean {
   if (e.isComposing || e.keyCode === 229) return true;
   const target = e.target as HTMLElement | null;
@@ -149,12 +146,16 @@ function isEditableEvent(e: KeyboardEvent): boolean {
 function PhotoSlide({
   item,
   active,
+  canLoadHighRes,
+  onReady,
   onSingleTap,
   onDoubleTap,
   onZoomChange,
 }: {
   item: MediaItem;
   active: boolean;
+  canLoadHighRes: boolean;
+  onReady?: () => void;
   onSingleTap: () => void;
   onDoubleTap: (x: number, y: number) => void;
   onZoomChange: (zoomed: boolean) => void;
@@ -178,17 +179,24 @@ function PhotoSlide({
   onDoubleTapRef.current = onDoubleTap;
   const onZoomChangeRef = useRef(onZoomChange);
   onZoomChangeRef.current = onZoomChange;
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
 
-  const highWidth = useMemo(() => getHighResWidth(), []);
-  const thumbUrl = api.thumbUrl(item.id, item.filename);
+  const highWidth = useMemo(() => getViewerHighResWidth(), []);
+  const thumbUrl = useMemo(() => getLoadedThumb(item.id) || api.thumbUrl(item.id, item.filename), [item.id, item.filename]);
   const fullBase = api.thumbUrl(item.id, item.filename, highWidth);
   const fullUrl = retryCount > 0 ? `${fullBase}&retry=${retryCount}` : fullBase;
+  const shouldLoadFull = active || canLoadHighRes;
 
   useEffect(() => {
     setThumbLoaded(false);
     setFullLoaded(false);
     setFailed(false);
   }, [item.id, retryCount]);
+
+  useEffect(() => {
+    if (active && (fullLoaded || failed)) onReadyRef.current?.();
+  }, [active, fullLoaded, failed]);
 
   const applyTransform = useCallback((scale: number, x: number, y: number, animate: boolean) => {
     transformRef.current = { scale, x, y };
@@ -384,13 +392,15 @@ function PhotoSlide({
             draggable={false}
           />
         )}
-        {!failed && (
+        {!failed && shouldLoadFull && (
           <img
             src={fullUrl}
             alt={item.originalName || ''}
+            fetchPriority={active ? 'high' : 'low'}
+            decoding="async"
             className={`${styles.photoImg} ${fullLoaded ? styles.photoReady : ''}`}
-            onLoad={() => setFullLoaded(true)}
-            onError={() => setFailed(true)}
+            onLoad={() => { setFullLoaded(true); if (active) onReadyRef.current?.(); }}
+            onError={() => { setFailed(true); if (active) onReadyRef.current?.(); }}
             draggable={false}
           />
         )}
@@ -410,6 +420,8 @@ function PhotoSlide({
 function VideoSlide({
   item,
   active,
+  canPreload,
+  onReady,
   muted,
   paused,
   loop,
@@ -423,6 +435,8 @@ function VideoSlide({
 }: {
   item: MediaItem;
   active: boolean;
+  canPreload: boolean;
+  onReady?: () => void;
   muted: boolean;
   paused: boolean;
   loop: boolean;
@@ -435,6 +449,7 @@ function VideoSlide({
   onVideoEl?: (el: HTMLVideoElement | null) => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const hlsRef = useRef<HlsType | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
@@ -449,7 +464,11 @@ function VideoSlide({
   onAutoplayMutedRef.current = onAutoplayMuted;
   const onCycleEndRef = useRef(onCycleEnd);
   onCycleEndRef.current = onCycleEnd;
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
   const prevTimeRef = useRef(0);
+  const shouldLoad = active || canPreload;
+  const posterUrl = useMemo(() => getLoadedThumb(item.id) || api.thumbUrl(item.id, item.filename, 640), [item.id, item.filename]);
 
   const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
   const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -459,11 +478,15 @@ function VideoSlide({
   }, [item.id, active, retryCount]);
 
   useEffect(() => {
-    if (active) onVideoEl?.(videoRef.current);
+    if (active) {
+      onVideoEl?.(videoRef.current);
+      if (hlsRef.current) hlsRef.current.config.maxBufferLength = 20;
+      if ((videoRef.current && videoRef.current.readyState >= 3) || failed) onReadyRef.current?.();
+    }
     return () => {
       if (active) onVideoEl?.(null);
     };
-  }, [active, onVideoEl, retryCount]);
+  }, [active, onVideoEl, retryCount, failed]);
 
   useEffect(() => {
     return () => {
@@ -473,9 +496,9 @@ function VideoSlide({
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video) return;
+    if (!video || !shouldLoad) return;
 
-    let hls: Hls | null = null;
+    let hls: HlsType | null = null;
     let usingFallback = false;
     let cancelled = false;
     setLoading(true);
@@ -505,11 +528,13 @@ function VideoSlide({
       if (usingFallback) {
         setLoading(false);
         setFailed(true);
+        if (activeRef.current) onReadyRef.current?.();
         return;
       }
       usingFallback = true;
       hls?.destroy();
       hls = null;
+      hlsRef.current = null;
       video.src = fallbackUrl;
       video.load();
       video.addEventListener('loadedmetadata', playIfActive, { once: true });
@@ -519,31 +544,55 @@ function VideoSlide({
     video.playsInline = true;
     video.addEventListener('error', useFallback);
 
-    if (Hls.isSupported()) {
-      hls = new Hls({ enableWorker: true, lowLatencyMode: false, maxBufferLength: 20 });
-      hls.loadSource(hlsUrl);
-      hls.attachMedia(video);
-      hls.on(Hls.Events.MANIFEST_PARSED, playIfActive);
-      hls.on(Hls.Events.ERROR, (_ev, data) => {
-        if (data.fatal) useFallback();
+    const setupNativeOrFallback = () => {
+      if (cancelled) return;
+      if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        video.src = hlsUrl;
+        video.addEventListener('loadedmetadata', playIfActive, { once: true });
+      } else {
+        usingFallback = true;
+        video.src = fallbackUrl;
+        video.addEventListener('loadedmetadata', playIfActive, { once: true });
+      }
+    };
+
+    const hasMse = typeof MediaSource !== 'undefined' || typeof (window as unknown as { ManagedMediaSource?: unknown }).ManagedMediaSource !== 'undefined';
+    if (hasMse) {
+      void loadHls().then(Hls => {
+        if (cancelled) return;
+        if (Hls.isSupported()) {
+          hls = new Hls({
+            enableWorker: true,
+            lowLatencyMode: false,
+            maxBufferLength: activeRef.current ? 20 : 4,
+            startFragPrefetch: true,
+          });
+          hlsRef.current = hls;
+          hls.loadSource(hlsUrl);
+          hls.attachMedia(video);
+          hls.on(Hls.Events.MANIFEST_PARSED, playIfActive);
+          hls.on(Hls.Events.ERROR, (_ev, data) => {
+            if (data.fatal) useFallback();
+          });
+        } else {
+          setupNativeOrFallback();
+        }
+      }).catch(() => {
+        setupNativeOrFallback();
       });
-    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-      video.src = hlsUrl;
-      video.addEventListener('loadedmetadata', playIfActive, { once: true });
     } else {
-      usingFallback = true;
-      video.src = fallbackUrl;
-      video.addEventListener('loadedmetadata', playIfActive, { once: true });
+      setupNativeOrFallback();
     }
 
     return () => {
       cancelled = true;
       video.removeEventListener('error', useFallback);
       hls?.destroy();
+      hlsRef.current = null;
       video.removeAttribute('src');
       video.load();
     };
-  }, [item.id, item.filename, retryCount]);
+  }, [item.id, item.filename, retryCount, shouldLoad]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -608,9 +657,9 @@ function VideoSlide({
           playsInline
           muted={muted}
           preload="auto"
-          poster={api.thumbUrl(item.id, item.filename, 640)}
-          onCanPlay={() => setLoading(false)}
-          onPlaying={() => setLoading(false)}
+          poster={posterUrl}
+          onCanPlay={() => { setLoading(false); if (activeRef.current) onReadyRef.current?.(); }}
+          onPlaying={() => { setLoading(false); if (activeRef.current) onReadyRef.current?.(); }}
           onEnded={active ? () => {
             prevTimeRef.current = 0;
             onCycleEndRef.current?.();
@@ -725,6 +774,7 @@ export default function MediaViewer({
   initialSlideshow,
   hasMore,
   onLoadMore,
+  events: externalEvents,
 }: Props) {
   const isMaster = user.role === 'master';
   const canNote = !!user.notesEnabled;
@@ -747,7 +797,9 @@ export default function MediaViewer({
   const [likeHint, setLikeHint] = useState<LikeHintState | null>(null);
   const [commentHint, setCommentHint] = useState<CommentHintState | null>(null);
   const [avatarErr, setAvatarErr] = useState(false);
-  const [events, setEvents] = useState<GalleryEvent[]>([]);
+  const [localEvents, setLocalEvents] = useState<GalleryEvent[]>([]);
+  const events = externalEvents ?? localEvents;
+  const [readySlideId, setReadySlideId] = useState<number | null>(null);
   const [detailMap, setDetailMap] = useState<Record<number, MediaItem>>({});
   const [noteMap, setNoteMap] = useState<Record<number, NoteInfo>>({});
   const [captionExpanded, setCaptionExpanded] = useState(false);
@@ -872,8 +924,25 @@ export default function MediaViewer({
   useBackClose(activeSheet !== null, closeSheet, 'viewer-sheet');
 
   useEffect(() => {
-    api.getGalleryEvents().then(setEvents).catch(() => {});
+    if (externalEvents !== undefined) return;
+    api.getGalleryEvents().then(setLocalEvents).catch(() => {});
+  }, [externalEvents]);
+
+  const activeReady = activeItem !== undefined && readySlideId === activeItem.id;
+  const markActiveReady = useCallback(() => {
+    if (activeItemIdRef.current !== undefined) {
+      setReadySlideId(activeItemIdRef.current);
+    }
   }, []);
+  useEffect(() => {
+    const id = activeItem?.id;
+    if (id === undefined) return;
+    if (readySlideId === id) return;
+    const timer = window.setTimeout(() => {
+      setReadySlideId(cur => (cur === id ? cur : id));
+    }, 1800);
+    return () => window.clearTimeout(timer);
+  }, [activeItem?.id, readySlideId]);
 
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -1039,7 +1108,7 @@ export default function MediaViewer({
   // 관리자(canNote): 기존 /api/notes/media/:id, 비관리자: 읽기 전용 /api/media/:id/caption
   useEffect(() => {
     if (items.length === 0) return;
-    const indices = [effectiveIndex, effectiveIndex - 1, effectiveIndex + 1];
+    const indices = activeReady ? [effectiveIndex, effectiveIndex + 1, effectiveIndex - 1] : [effectiveIndex];
     for (const idx of indices) {
       if (idx < 0 || idx >= items.length) continue;
       const targetId = items[idx]?.id;
@@ -1058,7 +1127,7 @@ export default function MediaViewer({
           noteFetchingRef.current.delete(targetId);
         });
     }
-  }, [canNote, items, effectiveIndex]);
+  }, [canNote, items, effectiveIndex, activeReady]);
 
   useEffect(() => {
     if (hasMore && onLoadMore && items.length > 0 && effectiveIndex >= items.length - 3) {
@@ -1417,10 +1486,11 @@ export default function MediaViewer({
     });
   }, [playLikeFace, spawnHeartBurst, triggerLikePop]);
 
-  // 뷰어가 열리면 다음에 쓸 설이 얼굴 1장을 미리 불러 둔다
+  // 현재 장이 로드된 뒤 다음에 쓸 설이 얼굴 1장을 미리 불러 둔다 (첫 장 대역폭 경합 방지)
   useEffect(() => {
+    if (!activeReady) return;
     void prepareNextLikeFace();
-  }, []);
+  }, [activeReady]);
 
   // 다른 항목으로 넘어가면 진행 중이던 좋아요 얼굴 연출 정리
   useEffect(() => {
@@ -2043,6 +2113,8 @@ export default function MediaViewer({
               <VideoSlide
                 item={slideItem}
                 active={i === effectiveIndex}
+                canPreload={activeReady}
+                onReady={i === effectiveIndex ? markActiveReady : undefined}
                 muted={muted}
                 paused={paused && i === effectiveIndex}
                 loop={!slideshow}
@@ -2058,6 +2130,8 @@ export default function MediaViewer({
               <PhotoSlide
                 item={slideItem}
                 active={i === effectiveIndex}
+                canLoadHighRes={activeReady}
+                onReady={i === effectiveIndex ? markActiveReady : undefined}
                 onSingleTap={handleSingleTap}
                 onDoubleTap={handleDoubleTap}
                 onZoomChange={i === effectiveIndex ? setIsZoomed : noopZoomChange}

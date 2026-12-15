@@ -10,9 +10,44 @@
     <link rel="icon" href="/땅땅로고.ico" />
     <link rel="apple-touch-icon" href="/icon-180.png" />
     <link rel="manifest" href="/manifest.json" />
+    <script>
+      (function () {
+        try {
+          var p = location.pathname;
+          if (p.indexOf('/login') === 0) return;
+          var mode = window.matchMedia && window.matchMedia('(display-mode: standalone)').matches ? 'pwa' : 'browser';
+          var opts = { credentials: 'include', headers: { 'X-App-Mode': mode } };
+          var pf = (window.__PF__ = {});
+          pf['/auth/me'] = fetch('/api/auth/me', opts);
+          if (p.indexOf('/game') !== 0 && p.indexOf('/timeline') !== 0 && p.indexOf('/story/') !== 0) {
+            var cursor = null;
+            try {
+              var raw = sessionStorage.getItem('galleryReturnDate');
+              if (raw) {
+                var v = JSON.parse(raw);
+                if (v && v.at && Date.now() - v.at <= 3600000 && typeof v.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v.date)) {
+                  cursor = v.date + ' 99';
+                }
+              }
+            } catch (e) {}
+            var q = new URLSearchParams();
+            if (cursor) q.set('cursor', cursor);
+            q.set('sort', 'recent');
+            var mediaKey = '/media?' + q.toString();
+            pf[mediaKey] = fetch('/api' + mediaKey, opts);
+          }
+        } catch (e) {}
+      })();
+    </script>
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gaegu:wght@400;700&display=swap" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gaegu:wght@400;700&display=swap" media="print" onload="this.media='all'" />
+    <noscript>
+      <link rel="stylesheet" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gaegu:wght@400;700&display=swap" />
+    </noscript>
     <title>땅콩땅콩땅콩콩땅</title>
   </head>
   <body>
