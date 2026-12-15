@@ -15,6 +15,7 @@ import { registerGameRoutes } from './routes/game.js';
 import { registerPushRoutes } from './push.js';
 import { registerMediaNoteRoutes } from './routes/media-notes.js';
 import { registerTimelineRoutes } from './routes/timeline.js';
+import { registerXmasRoutes } from './routes/xmas.js';
 import { discardPendingUploadPushes } from './upload-queue.js';
 
 // Node 20 기본 requestTimeout(5분)은 국제망 대용량 영상 업로드를 강제 종료시키므로 해제한다.
@@ -70,6 +71,7 @@ registerGameRoutes(app);
 registerPushRoutes(app);
 registerMediaNoteRoutes(app);
 registerTimelineRoutes(app);
+registerXmasRoutes(app);
 
 // SPA 정적 파일 서빙 (production)
 const publicDir = path.resolve('dist/public');

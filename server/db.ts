@@ -253,3 +253,14 @@ db.exec(`CREATE TABLE IF NOT EXISTS game_saves (
 )`);
 try { db.exec('CREATE INDEX IF NOT EXISTS idx_game_album ON game_saves(albumCount DESC)'); } catch {}
 try { db.exec('CREATE INDEX IF NOT EXISTS idx_game_streak ON game_saves(bestStreak DESC)'); } catch {}
+
+// ── 크리스마스 '설이 트리 꾸미기' (한시 기능) ────────────────────────────────
+db.exec(`CREATE TABLE IF NOT EXISTS xmas_ornaments (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  userId    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  sticker   TEXT NOT NULL,
+  x         REAL NOT NULL,
+  y         REAL NOT NULL,
+  createdAt TEXT DEFAULT (datetime('now', '+9 hours'))
+)`);
+try { db.exec('CREATE INDEX IF NOT EXISTS idx_xmas_user_date ON xmas_ornaments(userId, createdAt)'); } catch {}

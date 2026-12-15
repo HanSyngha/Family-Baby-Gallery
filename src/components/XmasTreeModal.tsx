@@ -1,0 +1,357 @@
+import { useState, useCallback, useEffect, useRef } from 'react';
+import { api, type XmasState, type XmasOrnament, ApiError } from '../api';
+import { useBackClose } from '../hooks/useBackClose';
+import { showToast } from './ui/Toast';
+import styles from './XmasTreeModal.module.css';
+
+interface Props {
+  initialData: XmasState;
+  onUpdate: (next: XmasState) => void;
+  onClose: () => void;
+}
+
+function formatPlacedDate(kst: string): string {
+  // 'YYYY-MM-DD HH:MM:SS' -> 'M월 D일'
+  const m = parseInt(kst.slice(5, 7), 10);
+  const d = parseInt(kst.slice(8, 10), 10);
+  if (!m || !d) return kst.slice(0, 10);
+  return `${m}월 ${d}일`;
+}
+
+// 18개의 은은한 전구 위치 (SVG viewBox 0 0 360 460 기준)
+const LIGHTS: [number, number, string][] = [
+  [180, 96, '#ffe57f'],
+  [148, 134, '#ff8a80'],
+  [212, 138, '#fff59d'],
+  [124, 186, '#ffd54f'],
+  [182, 178, '#ffab91'],
+  [234, 190, '#ffe57f'],
+  [104, 240, '#ff8a80'],
+  [158, 234, '#fff59d'],
+  [210, 244, '#ffd54f'],
+  [258, 248, '#ffab91'],
+  [86, 302, '#ffe57f'],
+  [142, 296, '#ff8a80'],
+  [196, 306, '#fff59d'],
+  [252, 298, '#ffd54f'],
+  [280, 314, '#ff8a80'],
+  [112, 356, '#ffd54f'],
+  [184, 360, '#ff8a80'],
+  [248, 354, '#ffe57f'],
+];
+
+export default function XmasTreeModal({ initialData, onUpdate, onClose }: Props) {
+  const [data, setData] = useState<XmasState>(initialData);
+  const [busy, setBusy] = useState(false);
+  const [selected, setSelected] = useState<XmasOrnament | null>(null);
+  const [justPlacedId, setJustPlacedId] = useState<number | null>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+
+  useBackClose(true, onClose, 'xmas-tree');
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (selected) setSelected(null);
+        else onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose, selected]);
+
+  // 모달이 열려 있는 동안 바디 스크롤 잠금
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = prev; };
+  }, []);
+
+  const refresh = useCallback(async () => {
+    try {
+      const fresh = await api.getXmas();
+      setData(fresh);
+      onUpdate(fresh);
+    } catch {
+      // ignore
+    }
+  }, [onUpdate]);
+
+  const canPlace = !data.placedToday && !!data.todaySticker && !busy;
+
+  const handleStageClick = async (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!canPlace || !data.todaySticker || !stageRef.current) return;
+    const rect = stageRef.current.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+
+    const rawX = (e.clientX - rect.left) / rect.width;
+    const rawY = (e.clientY - rect.top) / rect.height;
+    const x = Math.min(0.92, Math.max(0.08, rawX));
+    const y = Math.min(0.88, Math.max(0.10, rawY));
+
+    setBusy(true);
+    try {
+      const created = await api.addXmasOrnament(data.todaySticker.file, x, y);
+      const next: XmasState = {
+        ...data,
+        ornaments: [...data.ornaments, created],
+        placedToday: true,
+        todayOrnamentId: created.id,
+        todaySticker: null,
+      };
+      setData(next);
+      onUpdate(next);
+      setJustPlacedId(created.id);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        showToast('오늘은 이미 트리에 달았어요. 내일 또 달 수 있어요!', 'info');
+        await refresh();
+      } else {
+        showToast('달지 못했어요. 다시 한 번 눌러 주세요.');
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDelete = async (id: number) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await api.deleteXmasOrnament(id);
+      setSelected(null);
+      setJustPlacedId(null);
+      await refresh();
+      showToast('스티커를 떼었어요.', 'info');
+    } catch {
+      showToast('지우지 못했어요. 잠시 후 다시 시도해 주세요.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className={styles.overlay} role="dialog" aria-modal="true" aria-label="설이 크리스마스 트리 꾸미기">
+      <div className={styles.snow} aria-hidden="true" />
+
+      <div className={styles.shell}>
+        {/* 상단 바: 제목 + 큰 X 닫기 버튼 */}
+        <header className={styles.header}>
+          <div className={styles.titleBlock}>
+            <h1 className={styles.title}>설이 트리 꾸미기</h1>
+            <p className={styles.subtitle}>
+              {data.ornaments.length > 0
+                ? `지금까지 설이 ${data.ornaments.length}개가 달렸어요`
+                : '가족이 함께 꾸미는 설이 크리스마스 트리'}
+            </p>
+          </div>
+          <button
+            type="button"
+            className={styles.closeX}
+            onClick={onClose}
+            aria-label="닫기"
+            title="닫기"
+          >
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round">
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </header>
+
+        {/* 본문: 안내 카드 + 트리 */}
+        <div className={styles.body}>
+          <section className={styles.sidePanel}>
+            {!data.placedToday && data.todaySticker ? (
+              <div className={styles.todayCard}>
+                <div className={styles.todayStickerBox}>
+                  <img
+                    src={api.xmasStickerUrl(data.todaySticker.file)}
+                    alt={`오늘의 설이 ${data.todaySticker.day}일 스티커`}
+                    className={styles.todayStickerImg}
+                  />
+                  <span className={styles.todayDayBadge}>설이 {data.todaySticker.day}일</span>
+                </div>
+                <div className={styles.todayText}>
+                  <span className={styles.todayLabel}>오늘의 설이 스티커</span>
+                  <p className={styles.todayPrompt}>트리에서 달고 싶은 자리를 눌러 주세요</p>
+                </div>
+              </div>
+            ) : (
+              <div className={styles.doneCard}>
+                <p className={styles.doneTitle}>오늘 설이를 트리에 달았어요!</p>
+                <p className={styles.doneSub}>내일 또 달 수 있어요</p>
+                {data.todayOrnamentId !== null && (
+                  <button
+                    type="button"
+                    className={styles.undoBtn}
+                    disabled={busy}
+                    onClick={() => handleDelete(data.todayOrnamentId!)}
+                  >
+                    되돌리기 (다시 달기)
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* 트리 캔버스 */}
+          <section className={styles.treeSection}>
+            <div
+              ref={stageRef}
+              className={`${styles.treeStage} ${canPlace ? styles.treeStageReady : ''}`}
+              onClick={handleStageClick}
+              role={canPlace ? 'button' : undefined}
+              aria-label={canPlace ? '트리에서 스티커를 달 자리를 눌러 주세요' : '설이 크리스마스 트리'}
+            >
+              {/* 직접 그린 SVG 트리 */}
+              <svg
+                className={styles.treeSvg}
+                viewBox="0 0 360 460"
+                preserveAspectRatio="xMidYMid meet"
+                aria-hidden="true"
+              >
+                <defs>
+                  <linearGradient id="xmasTier1" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#2f855a" />
+                    <stop offset="100%" stopColor="#1e5c3e" />
+                  </linearGradient>
+                  <linearGradient id="xmasTier2" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#297a52" />
+                    <stop offset="100%" stopColor="#184e34" />
+                  </linearGradient>
+                  <linearGradient id="xmasTier3" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#226c48" />
+                    <stop offset="100%" stopColor="#13422b" />
+                  </linearGradient>
+                  <linearGradient id="xmasStar" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#fff3b0" />
+                    <stop offset="100%" stopColor="#f5b700" />
+                  </linearGradient>
+                  <radialGradient id="xmasStarGlow" cx="50%" cy="50%" r="50%">
+                    <stop offset="0%" stopColor="#ffe57f" stopOpacity="0.55" />
+                    <stop offset="100%" stopColor="#ffe57f" stopOpacity="0" />
+                  </radialGradient>
+                </defs>
+
+                {/* 눈 덮인 바닥 */}
+                <ellipse cx="180" cy="436" rx="156" ry="20" fill="rgba(255,255,255,0.16)" />
+
+                {/* 나무 기둥 */}
+                <rect x="154" y="376" width="52" height="58" rx="8" fill="#6b3e26" />
+                <rect x="160" y="376" width="14" height="58" rx="4" fill="#7d4a2e" opacity="0.5" />
+
+                {/* 트리 4단 잎 */}
+                <path d="M180 248 L36 392 Q180 412 324 392 Z" fill="url(#xmasTier3)" />
+                <path d="M180 182 L58 324 Q180 344 302 324 Z" fill="url(#xmasTier2)" />
+                <path d="M180 116 L84 252 Q180 270 276 252 Z" fill="url(#xmasTier1)" />
+                <path d="M180 56 L112 178 Q180 194 248 178 Z" fill="url(#xmasTier1)" />
+
+                {/* 금빛 가랜드 */}
+                <path d="M126 154 Q180 182 234 156" fill="none" stroke="#f7d060" strokeWidth="3.5" strokeLinecap="round" opacity="0.6" />
+                <path d="M96 228 Q180 264 264 230" fill="none" stroke="#f7d060" strokeWidth="3.5" strokeLinecap="round" opacity="0.6" />
+                <path d="M72 302 Q180 344 288 304" fill="none" stroke="#f7d060" strokeWidth="3.5" strokeLinecap="round" opacity="0.6" />
+                <path d="M52 372 Q180 408 308 372" fill="none" stroke="#f7d060" strokeWidth="3.5" strokeLinecap="round" opacity="0.55" />
+
+                {/* 반짝이는 전구 */}
+                {LIGHTS.map(([cx, cy, color], idx) => (
+                  <g key={idx}>
+                    <circle cx={cx} cy={cy} r="7" fill={color} opacity="0.22" />
+                    <circle cx={cx} cy={cy} r="3.4" fill={color} />
+                  </g>
+                ))}
+
+                {/* 꼭대기 별 */}
+                <circle cx="180" cy="40" r="34" fill="url(#xmasStarGlow)" />
+                <polygon
+                  points="180,14 187.5,31.5 206.5,33 192,45.5 196.5,64 180,54 163.5,64 168,45.5 153.5,33 172.5,31.5"
+                  fill="url(#xmasStar)"
+                  stroke="#fff8dc"
+                  strokeWidth="1.5"
+                  strokeLinejoin="round"
+                />
+              </svg>
+
+              {/* 달린 스티커 장식들 */}
+              {data.ornaments.map(o => (
+                <button
+                  key={o.id}
+                  type="button"
+                  className={`${styles.ornament} ${justPlacedId === o.id ? styles.ornamentPop : ''}`}
+                  style={{ left: `${o.x * 100}%`, top: `${o.y * 100}%` }}
+                  onClick={e => {
+                    e.stopPropagation();
+                    setSelected(o);
+                  }}
+                  aria-label={`${o.userName}님이 단 설이 ${o.day}일 스티커 보기`}
+                >
+                  <img
+                    src={api.xmasStickerUrl(o.sticker)}
+                    alt={`설이 ${o.day}일`}
+                    className={styles.ornamentImg}
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <span className={styles.ornamentTag}>
+                    <span className={styles.ornamentName}>{o.userName}</span>
+                    {o.day > 0 && <span className={styles.ornamentDay}>설이 {o.day}일</span>}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        </div>
+
+        {/* 하단 큰 '앨범으로 가기' 버튼 */}
+        <footer className={styles.footer}>
+          <button type="button" className={styles.goAlbumBtn} onClick={onClose}>
+            앨범으로 가기
+          </button>
+        </footer>
+      </div>
+
+      {/* 스티커 크게 보기 팝업 */}
+      {selected && (
+        <div
+          className={styles.detailBackdrop}
+          onClick={() => setSelected(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="스티커 자세히 보기"
+        >
+          <div className={styles.detailCard} onClick={e => e.stopPropagation()}>
+            <img
+              src={api.xmasStickerUrl(selected.sticker)}
+              alt={`설이 ${selected.day}일`}
+              className={styles.detailImg}
+            />
+            {selected.day > 0 && (
+              <div className={styles.detailDay}>설이 {selected.day}일</div>
+            )}
+            <p className={styles.detailMeta}>
+              <strong>{selected.userName}</strong>님이 {formatPlacedDate(selected.createdAt)}에 달았어요
+            </p>
+            <div className={styles.detailActions}>
+              {selected.canDelete && (
+                <button
+                  type="button"
+                  className={styles.detailDeleteBtn}
+                  disabled={busy}
+                  onClick={() => handleDelete(selected.id)}
+                >
+                  트리에서 떼기
+                </button>
+              )}
+              <button
+                type="button"
+                className={styles.detailCloseBtn}
+                onClick={() => setSelected(null)}
+              >
+                닫기
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

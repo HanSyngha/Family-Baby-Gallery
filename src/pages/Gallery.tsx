@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { takeGalleryReturn } from '../lib/galleryReturn';
 import { useState, useCallback, useEffect, useLayoutEffect, useRef, useMemo, lazy, Suspense } from 'react';
-import { api, type User, type MediaItem, type GalleryEvent } from '../api';
+import { api, type User, type MediaItem, type GalleryEvent, type XmasState } from '../api';
 import { getViewerHighResWidth, loadHls } from '../lib/viewerPreload';
 import { useUploadQueue } from '../hooks/useUploadQueue';
 import { useProcessingStatus } from '../hooks/useProcessingStatus';
@@ -12,6 +12,7 @@ import MediaGrid from '../components/MediaGrid';
 const MediaViewer = lazy(() => import('../components/MediaViewer'));
 const UploadModal = lazy(() => import('../components/UploadModal'));
 const Admin = lazy(() => import('./Admin'));
+const XmasTreeModal = lazy(() => import('../components/XmasTreeModal'));
 import DateScrubber from '../components/DateScrubber';
 import styles from './Gallery.module.css';
 import Icon from '../components/ui/Icon';
@@ -59,6 +60,8 @@ export default function Gallery({ user, onLogout }: Props) {
   const [showUpload, setShowUpload] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [showAdmin, setShowAdmin] = useState(false);
+  const [xmasData, setXmasData] = useState<XmasState | null>(null);
+  const [showXmas, setShowXmas] = useState(false);
   const [sort, setSort] = useState<SortMode>('recent');
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
@@ -152,6 +155,31 @@ export default function Gallery({ user, onLogout }: Props) {
       setAllDays(d.days);
     }).catch(() => {});
     return () => { alive = false; };
+  }, []);
+
+  // 크리스마스 '설이 트리 꾸미기' (한시 기능): 기간 중이면 세션당 1회 자동 팝업
+  useEffect(() => {
+    let alive = true;
+    api.getXmas().then(d => {
+      if (!alive) return;
+      setXmasData(d);
+      if (d.autoPopup) {
+        try {
+          if (!sessionStorage.getItem('xmas_tree_seen_2026')) {
+            sessionStorage.setItem('xmas_tree_seen_2026', '1');
+            setShowXmas(true);
+          }
+        } catch {
+          setShowXmas(true);
+        }
+      }
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
+  const openXmas = useCallback(() => {
+    setShowXmas(true);
+    api.getXmas().then(d => setXmasData(d)).catch(() => {});
   }, []);
 
   const allMonths = useMemo(() => {
@@ -739,6 +767,21 @@ export default function Gallery({ user, onLogout }: Props) {
           </div>
         </div>
         <div className={styles.headerRight}>
+          {!selectMode && xmasData?.active && (
+            <button
+              className={styles.selectBtn}
+              onClick={openXmas}
+              title="설이 트리 꾸미기"
+              aria-label="설이 트리 꾸미기"
+              style={{ color: '#1f7a4c', borderColor: 'rgba(31,122,76,0.35)' }}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <polygon points="12,2 13.4,5 16.6,5.3 14.1,7.3 14.9,10.4 12,8.7 9.1,10.4 9.9,7.3 7.4,5.3 10.6,5" fill="#eab308" />
+                <path d="M12 7 L6.5 14 H10 L5 20 H19 L14 14 H17.5 Z" fill="#1f7a4c" />
+                <rect x="10.8" y="20" width="2.4" height="2.6" rx="0.6" fill="#7c4a2d" />
+              </svg>
+            </button>
+          )}
           {!selectMode && (
             <button
               className={styles.selectBtn}
@@ -1093,6 +1136,16 @@ export default function Gallery({ user, onLogout }: Props) {
             <Admin user={user} onBack={() => setShowAdmin(false)} />
           </Suspense>
         </div>
+      )}
+
+      {showXmas && xmasData?.active && (
+        <Suspense fallback={null}>
+          <XmasTreeModal
+            initialData={xmasData}
+            onUpdate={setXmasData}
+            onClose={() => setShowXmas(false)}
+          />
+        </Suspense>
       )}
     </div>
   );

@@ -225,6 +225,31 @@ export interface Timeline {
   years: { year: string; total: number; months: { ym: string; total: number; items: TimelineItem[] }[] }[];
 }
 
+export interface XmasSticker {
+  file: string;
+  day: number;
+}
+export interface XmasOrnament {
+  id: number;
+  userId: number;
+  userName: string;
+  sticker: string;
+  day: number;
+  x: number;
+  y: number;
+  createdAt: string;
+  canDelete: boolean;
+}
+export interface XmasState {
+  active: boolean;
+  autoPopup: boolean;
+  today: string;
+  ornaments: XmasOrnament[];
+  placedToday: boolean;
+  todayOrnamentId: number | null;
+  todaySticker: XmasSticker | null;
+}
+
 export const api = {
   getMe: () => request<User>('/auth/me', { skipAuthRedirect: true }),
   logout: () => request<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
@@ -594,6 +619,14 @@ export const api = {
     if (w) q.set('w', String(w));
     return `${BASE}/media/${id}/thumb?${q}`;
   },
+  // 크리스마스 '설이 트리 꾸미기' (한시 기능)
+  getXmas: () => request<XmasState>('/xmas'),
+  addXmasOrnament: (sticker: string, x: number, y: number) =>
+    request<XmasOrnament>('/xmas/ornaments', { method: 'POST', body: JSON.stringify({ sticker, x, y }) }),
+  deleteXmasOrnament: (id: number) =>
+    request<{ ok: boolean }>(`/xmas/ornaments/${id}`, { method: 'DELETE' }),
+  xmasStickerUrl: (file: string) => `${BASE}/xmas/stickers/${encodeURIComponent(file)}`,
+
   fileUrl: (id: number, v?: string) => `${BASE}/media/${id}/file?cv=${MEDIA_CV}${v ? `&v=${v}` : ''}`,
   hlsUrl: (id: number) => `${BASE}/media/${id}/hls/playlist.m3u8`,
   downloadUrl: (id: number) => `${BASE}/media/${id}/download`,
