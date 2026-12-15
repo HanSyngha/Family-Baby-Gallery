@@ -226,16 +226,20 @@
 /* 트리 영역 */
 .treeSection {
   width: 100%;
-  max-width: 520px;
+  max-width: 640px;
   display: flex;
   justify-content: center;
-  flex-shrink: 0;
+  align-items: flex-start;
+  /* 남는 세로 공간을 트리가 다 쓰게 — 폭·높이 중 작은 쪽에 맞춘다 */
+  flex: 1 1 0;
+  min-height: 360px;
+  container-type: size;
 }
 
 .treeStage {
   position: relative;
-  width: 100%;
-  aspect-ratio: 360 / 460;
+  width: min(100cqw, calc(100cqh * 320 / 444));
+  aspect-ratio: 320 / 444;
   border-radius: 22px;
   background: rgba(255, 255, 255, 0.04);
   border: 1.5px solid rgba(255, 255, 255, 0.1);
@@ -416,13 +420,25 @@
   gap: 10px;
 }
 
-.detailCloseBtn {
+.detailGoBtn {
   width: 100%;
-  min-height: 54px;
+  min-height: 58px;
   border-radius: 14px;
   border: none;
   background: #f7d060;
   color: #1f1600;
+  font-size: 19px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.detailCloseBtn {
+  width: 100%;
+  min-height: 54px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(255, 246, 220, 0.4);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff6dc;
   font-size: 18px;
   font-weight: 800;
   cursor: pointer;
@@ -514,6 +530,9 @@
     padding: 3px 12px;
   }
   .treeSection {
+    container-type: normal;
+    flex: 0 0 auto;
+    min-height: 0;
     width: auto;
     height: 100%;
     max-height: calc(100vh - 180px);
@@ -524,8 +543,8 @@
   .treeStage {
     height: 100%;
     width: auto;
-    max-height: 680px;
-    max-width: 532px;
+    max-height: 760px;
+    max-width: 540px;
   }
   .ornamentImg {
     width: 64px;

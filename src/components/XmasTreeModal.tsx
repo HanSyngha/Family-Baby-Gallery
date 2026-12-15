@@ -8,6 +8,14 @@ interface Props {
   initialData: XmasState;
   onUpdate: (next: XmasState) => void;
   onClose: () => void;
+  /** 스티커의 '설이 N일' 날짜로 갤러리를 옮긴다(YYYY-MM-DD). */
+  onGoToDate?: (date: string) => void;
+}
+
+/** 설이가 태어난 날 = 설이 1일 */
+const BIRTH_UTC = Date.UTC(2026, 1, 19);
+function dateOfDay(day: number): string {
+  return new Date(BIRTH_UTC + (day - 1) * 86400000).toISOString().slice(0, 10);
 }
 
 function formatPlacedDate(kst: string): string {
@@ -40,7 +48,7 @@ const LIGHTS: [number, number, string][] = [
   [248, 354, '#ffe57f'],
 ];
 
-export default function XmasTreeModal({ initialData, onUpdate, onClose }: Props) {
+export default function XmasTreeModal({ initialData, onUpdate, onClose, onGoToDate }: Props) {
   const [data, setData] = useState<XmasState>(initialData);
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<XmasOrnament | null>(null);
@@ -260,7 +268,7 @@ export default function XmasTreeModal({ initialData, onUpdate, onClose }: Props)
               {/* 직접 그린 SVG 트리 */}
               <svg
                 className={styles.treeSvg}
-                viewBox="0 0 360 460"
+                viewBox="20 4 320 444"
                 preserveAspectRatio="xMidYMid meet"
                 aria-hidden="true"
               >
@@ -385,6 +393,15 @@ export default function XmasTreeModal({ initialData, onUpdate, onClose }: Props)
               <strong>{selected.userName}</strong>님이 {formatPlacedDate(selected.createdAt)}에 달았어요
             </p>
             <div className={styles.detailActions}>
+              {onGoToDate && selected.day > 0 && (
+                <button
+                  type="button"
+                  className={styles.detailGoBtn}
+                  onClick={() => onGoToDate(dateOfDay(selected.day))}
+                >
+                  설이 {selected.day}일 보러 가기
+                </button>
+              )}
               {selected.canDelete && (
                 <button
                   type="button"

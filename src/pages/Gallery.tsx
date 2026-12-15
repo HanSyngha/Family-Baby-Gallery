@@ -1144,6 +1144,7 @@ export default function Gallery({ user, onLogout }: Props) {
             initialData={xmasData}
             onUpdate={setXmasData}
             onClose={() => setShowXmas(false)}
+            onGoToDate={date => { setShowXmas(false); void jumpToDay(date); }}
           />
         </Suspense>
       )}
