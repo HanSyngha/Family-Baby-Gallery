@@ -1,6 +1,22 @@
 import { processImage, processVideo } from './media-processor.js';
 import { sendPushToOthers } from './push.js';
 import db from './db.js';
+import fs from 'fs';
+import path from 'path';
+
+const DATA_DIR = path.resolve('data');
+
+/** 처리 실패 = DB 행 없음 → 원본·썸네일·HLS가 고아로 남으므로 정리 (family upload-queue.ts와 같음) */
+function cleanupOrphanFiles(filename: string) {
+  try {
+    const original = path.join(DATA_DIR, 'originals', filename);
+    const thumb = path.join(DATA_DIR, 'thumbnails', filename + '.webp');
+    const hls = path.join(DATA_DIR, 'hls', filename);
+    if (fs.existsSync(original)) fs.unlinkSync(original);
+    if (fs.existsSync(thumb)) fs.unlinkSync(thumb);
+    if (fs.existsSync(hls)) fs.rmSync(hls, { recursive: true });
+  } catch (e) { console.error('[Queue] orphan cleanup failed:', e); }
+}
 
 interface QueueItem {
   filename: string;
@@ -189,6 +205,9 @@ async function processNext() {
     recentResults.push({ filename: item.filename, originalName: item.originalName, status: 'error', error: errMsg, elapsed });
     if (recentResults.length > MAX_RECENT) recentResults.shift();
     console.error(`[Queue] FAILED: ${item.originalName}`, err);
+    // INSERT 뒤 단계(푸시)에서 throw된 경우엔 행이 있으니 지우지 않는다
+    const inserted = db.prepare('SELECT 1 FROM media WHERE filename = ?').get(item.filename);
+    if (!inserted) cleanupOrphanFiles(item.filename);
   } finally {
     // 실패한 업로드는 사용자가 다시 시도할 수 있어야 한다.
     pendingHashes.delete(item.hash);

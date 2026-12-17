@@ -716,3 +716,13 @@
   .downloadBtn svg,
   .shareBtn svg { width: 20px; height: 20px; }
 }
+
+.errorText {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  line-height: 1.4;
+}
+.errorText b { font-weight: 700; word-break: break-all; }
+.errorText small { font-size: 13px; opacity: 0.85; }

@@ -26,6 +26,31 @@ function formatPlacedDate(kst: string): string {
   return `${m}월 ${d}일`;
 }
 
+// ── 3D 트리 계산 (SVG viewBox "20 4 320 444" 기준) ──
+// 원뿔: 꼭대기 y=56, 맨 아래 y=400에서 반폭 144. 장식은 그 둘레(각도)와 높이로 놓인다.
+const VB_X = 20, VB_W = 320, VB_Y = 4, VB_H = 444, CX = 180;
+const SURFACE = 0.84; // 장식이 잎 가장자리보다 약간 안쪽에 오게
+function halfWidthAt(svgY: number): number {
+  // 별 근처도 조금은 둘레가 있게(꼭대기에 단 장식끼리 겹치지 않게)
+  return Math.max(16, (144 * (svgY - 56)) / 344 * SURFACE);
+}
+function wrapAngle(a: number): number {
+  let r = a % (Math.PI * 2);
+  if (r > Math.PI) r -= Math.PI * 2;
+  if (r <= -Math.PI) r += Math.PI * 2;
+  return r;
+}
+/** 옛 장식(각도 없음)은 놓인 x로 정면 쪽 각도를 계산한다 */
+function ornamentAngle(o: XmasOrnament): number {
+  if (typeof o.angle === 'number') return o.angle;
+  const svgX = VB_X + o.x * VB_W;
+  const hw = halfWidthAt(VB_Y + o.y * VB_H);
+  if (hw <= 16) return wrapAngle(o.id * 2.39996); // 꼭대기: 장식마다 다른 쪽으로
+  return Math.asin(Math.max(-1, Math.min(1, (svgX - CX) / hw)));
+}
+const AUTO_SPEED = (Math.PI * 2) / 50; // 50초에 한 바퀴
+const IDLE_BEFORE_AUTO_MS = 4000;
+
 // 18개의 은은한 전구 위치 (SVG viewBox 0 0 360 460 기준)
 const LIGHTS: [number, number, string][] = [
   [180, 96, '#ffe57f'],
@@ -59,6 +84,86 @@ export default function XmasTreeModal({ initialData, onUpdate, onClose, onGoToDa
   const [drag, setDrag] = useState<{ file: string; x: number; y: number } | null>(null);
   const dragStart = useRef<{ file: string; x: number; y: number; moved: boolean } | null>(null);
 
+  // 트리 회전(라디안). 매 프레임 바뀌므로 ref + 화면용 state
+  const rotRef = useRef(0);
+  const [rot, setRot] = useState(0);
+  const lastTouchRef = useRef(0); // 마지막으로 사람이 만진 시각 → 잠시 자동 회전 멈춤
+  const spinRef = useRef<{ x: number; startRot: number; moved: boolean; id: number } | null>(null);
+  const spunRef = useRef(false); // 방금 돌렸으면 그 손떼기를 '누름'으로 치지 않는다
+  const tweenRef = useRef<{ from: number; to: number; start: number } | null>(null);
+
+  // 처음 열 때: 오늘 아직 안 달았으면 가장 빈 쪽이 앞으로 오게
+  useEffect(() => {
+    if (initialData.placedToday || initialData.ornaments.length === 0) return;
+    let best = 0, bestCount = Infinity;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const c = initialData.ornaments.filter(o => Math.cos(ornamentAngle(o) - a) > 0.6).length;
+      if (c < bestCount) { bestCount = c; best = a; }
+    }
+    rotRef.current = wrapAngle(-best);
+    setRot(rotRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    let raf = 0;
+    let prev = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(0.1, (now - prev) / 1000);
+      prev = now;
+      const tw = tweenRef.current;
+      if (tw) {
+        const t = Math.min(1, (now - tw.start) / 600);
+        const e = 1 - Math.pow(1 - t, 3);
+        rotRef.current = tw.from + (tw.to - tw.from) * e;
+        if (t >= 1) tweenRef.current = null;
+        setRot(rotRef.current);
+      } else if (!reduce && !spinRef.current && !dragStart.current && Date.now() - lastTouchRef.current > IDLE_BEFORE_AUTO_MS) {
+        rotRef.current = wrapAngle(rotRef.current + AUTO_SPEED * dt);
+        setRot(rotRef.current);
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  const turnBy = (delta: number) => {
+    lastTouchRef.current = Date.now();
+    tweenRef.current = { from: rotRef.current, to: rotRef.current + delta, start: performance.now() };
+  };
+
+  // 트리를 옆으로 밀어 돌리기 (8px 넘게 움직이면 돌리기, 아니면 '누름')
+  const onStageDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    lastTouchRef.current = Date.now();
+    tweenRef.current = null;
+    spunRef.current = false;
+    spinRef.current = { x: e.clientX, startRot: rotRef.current, moved: false, id: e.pointerId };
+  };
+  const onStageMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const s = spinRef.current;
+    if (!s || s.id !== e.pointerId) return;
+    const dx = e.clientX - s.x;
+    if (!s.moved && Math.abs(dx) < 8) return;
+    if (!s.moved) {
+      s.moved = true;
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    }
+    const w = stageRef.current?.getBoundingClientRect().width || 300;
+    rotRef.current = s.startRot + (dx / (w * 0.42));
+    setRot(rotRef.current);
+    lastTouchRef.current = Date.now();
+  };
+  const onStageUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const s = spinRef.current;
+    spinRef.current = null;
+    lastTouchRef.current = Date.now();
+    if (s?.moved) { spunRef.current = true; return; }
+    if (s && picked && !(e.target as HTMLElement).closest('button')) void placeAt(picked.file, e.clientX, e.clientY);
+  };
+
   useBackClose(true, onClose, 'xmas-tree');
 
   useEffect(() => {
@@ -89,13 +194,16 @@ export default function XmasTreeModal({ initialData, onUpdate, onClose, onGoToDa
     }
   }, [onUpdate]);
 
+  const placedViews = data.ornaments.map(o => {
+    const th = ornamentAngle(o) + rot;
+    const svgY = VB_Y + o.y * VB_H;
+    const svgX = CX + halfWidthAt(svgY) * Math.sin(th);
+    return { o, left: (svgX - VB_X) / VB_W, top: o.y, z: Math.cos(th) };
+  }).sort((a, b) => a.z - b.z);
+
   const choices = data.todayChoices?.length ? data.todayChoices : (data.todaySticker ? [data.todaySticker] : []);
   const picked = choices.find(c => c.file === pickedFile) ?? choices[0] ?? null;
   const canPlace = !data.placedToday && !!picked && !busy;
-
-  const handleStageClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (picked) void placeAt(picked.file, e.clientX, e.clientY);
-  };
 
   // 스티커를 끌어다 트리에 놓기(짧게 누르기만 하면 '고르기')
   const onChoiceDown = (file: string) => (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -132,10 +240,16 @@ export default function XmasTreeModal({ initialData, onUpdate, onClose, onGoToDa
     const rawY = (clientY - rect.top) / rect.height;
     const x = Math.min(0.92, Math.max(0.08, rawX));
     const y = Math.min(0.88, Math.max(0.10, rawY));
+    // 지금 돌아간 트리에서 누른 자리 → 트리 둘레 각도
+    const svgX = VB_X + x * VB_W;
+    const hw = halfWidthAt(VB_Y + y * VB_H);
+    const front = Math.asin(Math.max(-1, Math.min(1, (svgX - CX) / hw)));
+    const angle = wrapAngle(front - rotRef.current);
+    lastTouchRef.current = Date.now() + 2500; // 단 자리를 잠깐 보여 준다
 
     setBusy(true);
     try {
-      const created = await api.addXmasOrnament(file, x, y);
+      const created = await api.addXmasOrnament(file, x, y, angle);
       const next: XmasState = {
         ...data,
         ornaments: [...data.ornaments, created],
@@ -261,7 +375,10 @@ export default function XmasTreeModal({ initialData, onUpdate, onClose, onGoToDa
             <div
               ref={stageRef}
               className={`${styles.treeStage} ${canPlace ? styles.treeStageReady : ''}`}
-              onClick={handleStageClick}
+              onPointerDown={onStageDown}
+              onPointerMove={onStageMove}
+              onPointerUp={onStageUp}
+              onPointerCancel={() => { spinRef.current = null; }}
               role={canPlace ? 'button' : undefined}
               aria-label={canPlace ? '트리에서 스티커를 달 자리를 눌러 주세요' : '설이 크리스마스 트리'}
             >
@@ -333,32 +450,59 @@ export default function XmasTreeModal({ initialData, onUpdate, onClose, onGoToDa
                 />
               </svg>
 
-              {/* 달린 스티커 장식들 */}
-              {data.ornaments.map(o => (
-                <button
-                  key={o.id}
-                  type="button"
-                  className={`${styles.ornament} ${justPlacedId === o.id ? styles.ornamentPop : ''}`}
-                  style={{ left: `${o.x * 100}%`, top: `${o.y * 100}%` }}
-                  onClick={e => {
-                    e.stopPropagation();
-                    setSelected(o);
-                  }}
-                  aria-label={`${o.userName}님이 단 설이 ${o.day}일 스티커 보기`}
-                >
-                  <img
-                    src={api.xmasStickerUrl(o.sticker)}
-                    alt={`설이 ${o.day}일`}
-                    className={styles.ornamentImg}
-                    loading="lazy"
-                    decoding="async"
-                  />
-                  <span className={styles.ornamentTag}>
-                    <span className={styles.ornamentName}>{o.userName}</span>
-                    {o.day > 0 && <span className={styles.ornamentDay}>설이 {o.day}일</span>}
-                  </span>
-                </button>
-              ))}
+              {/* 달린 스티커 장식들 — 트리 둘레에서 돌아간다. 뒤쪽은 잎에 가려 흐리게 */}
+              {placedViews.map(({ o, left, top, z }) => {
+                const front = z > 0;
+                const scale = 0.62 + 0.38 * Math.max(0, z);
+                const showTag = z > 0.72 || justPlacedId === o.id;
+                return (
+                  <button
+                    key={o.id}
+                    type="button"
+                    className={`${styles.ornament} ${front ? '' : styles.ornamentBack} ${justPlacedId === o.id ? styles.ornamentPop : ''}`}
+                    style={{
+                      left: `${left * 100}%`,
+                      top: `${top * 100}%`,
+                      transform: `translate(-50%, -50%) scale(${scale.toFixed(3)})`,
+                      zIndex: front ? 3 + Math.round(z * 100) : 0,
+                      opacity: front ? 0.55 + 0.45 * Math.min(1, z * 2.5) : 0.4,
+                    }}
+                    tabIndex={front ? 0 : -1}
+                    onClick={e => {
+                      e.stopPropagation();
+                      if (spunRef.current) { spunRef.current = false; return; }
+                      if (front) setSelected(o);
+                    }}
+                    aria-label={`${o.userName}님이 단 설이 ${o.day}일 스티커 보기`}
+                  >
+                    <img
+                      src={api.xmasStickerUrl(o.sticker)}
+                      alt={`설이 ${o.day}일`}
+                      className={styles.ornamentImg}
+                      loading="lazy"
+                      decoding="async"
+                      draggable={false}
+                    />
+                    {showTag && (
+                      <span className={styles.ornamentTag}>
+                        <span className={styles.ornamentName}>{o.userName}</span>
+                        {o.day > 0 && <span className={styles.ornamentDay}>설이 {o.day}일</span>}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+
+              {/* 돌리기 버튼 (끌기 어려운 어르신용) */}
+              <button type="button" className={`${styles.turnBtn} ${styles.turnLeft}`} aria-label="트리 왼쪽으로 돌리기"
+                onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); turnBy(-Math.PI / 3); }}>
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
+              </button>
+              <button type="button" className={`${styles.turnBtn} ${styles.turnRight}`} aria-label="트리 오른쪽으로 돌리기"
+                onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); turnBy(Math.PI / 3); }}>
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9 18l6-6-6-6" /></svg>
+              </button>
+              <p className={styles.turnHint}>옆으로 밀면 트리가 돌아가요</p>
             </div>
           </section>
         </div>

@@ -237,6 +237,8 @@ export interface XmasOrnament {
   day: number;
   x: number;
   y: number;
+  /** 트리 둘레 각도(라디안, 0 = 정면). 옛 장식은 null */
+  angle?: number | null;
   createdAt: string;
   canDelete: boolean;
 }
@@ -623,8 +625,8 @@ export const api = {
   },
   // 크리스마스 '설이 트리 꾸미기' (한시 기능)
   getXmas: () => request<XmasState>('/xmas'),
-  addXmasOrnament: (sticker: string, x: number, y: number) =>
-    request<XmasOrnament>('/xmas/ornaments', { method: 'POST', body: JSON.stringify({ sticker, x, y }) }),
+  addXmasOrnament: (sticker: string, x: number, y: number, angle?: number) =>
+    request<XmasOrnament>('/xmas/ornaments', { method: 'POST', body: JSON.stringify({ sticker, x, y, angle }) }),
   deleteXmasOrnament: (id: number) =>
     request<{ ok: boolean }>(`/xmas/ornaments/${id}`, { method: 'DELETE' }),
   xmasStickerUrl: (file: string) => `${BASE}/xmas/stickers/${encodeURIComponent(file)}`,

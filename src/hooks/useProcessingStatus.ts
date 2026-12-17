@@ -4,7 +4,7 @@ import { api } from '../api';
 interface ProcessingStatus {
   current: { filename: string; originalName: string; startedAt: number } | null;
   queueCount: number;
-  recentErrors: { filename: string; originalName: string; error?: string }[];
+  recentErrors: { filename: string; originalName: string; error?: string; count: number }[];
   isProcessing: boolean;
 }
 
@@ -26,15 +26,19 @@ export function useProcessingStatus(active: boolean) {
       // 새 에러만 추출 (이미 본 것 제외)
       const newErrors = data.recentResults
         .filter(r => r.status === 'error' && !seenErrorsRef.current.has(r.filename))
-        .map(r => ({ filename: r.filename, originalName: r.originalName, error: r.error }));
+        .map(r => ({ filename: r.filename, originalName: r.originalName, error: r.error, count: 1 }));
       for (const e of newErrors) seenErrorsRef.current.add(e.filename);
 
-      setStatus(prev => ({
-        current: data.current,
-        queueCount: data.queue.length,
-        recentErrors: [...prev.recentErrors, ...newErrors],
-        isProcessing,
-      }));
+      setStatus(prev => {
+        // 같은 파일을 여러 번 다시 올려 실패하면 한 줄로 묶고 횟수만 센다
+        const merged = [...prev.recentErrors];
+        for (const e of newErrors) {
+          const i = merged.findIndex(m => m.originalName === e.originalName);
+          if (i >= 0) merged[i] = { ...e, count: merged[i].count + 1 };
+          else merged.push(e);
+        }
+        return { current: data.current, queueCount: data.queue.length, recentErrors: merged, isProcessing };
+      });
 
       return isProcessing;
     } catch {

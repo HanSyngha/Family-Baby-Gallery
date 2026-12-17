@@ -264,3 +264,5 @@ db.exec(`CREATE TABLE IF NOT EXISTS xmas_ornaments (
   createdAt TEXT DEFAULT (datetime('now', '+9 hours'))
 )`);
 try { db.exec('CREATE INDEX IF NOT EXISTS idx_xmas_user_date ON xmas_ornaments(userId, createdAt)'); } catch {}
+// 3D 트리(2026-12-17): 트리 둘레 각도(라디안, 0 = 정면). 옛 장식은 NULL → 화면이 x로 계산
+try { db.exec('ALTER TABLE xmas_ornaments ADD COLUMN angle REAL'); } catch {}

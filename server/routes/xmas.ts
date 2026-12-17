@@ -119,7 +119,7 @@ export function registerXmasRoutes(app: FastifyInstance) {
     }
 
     const rows = db.prepare(`
-      SELECT o.id, o.userId, o.sticker, o.x, o.y, o.createdAt, u.name AS userName
+      SELECT o.id, o.userId, o.sticker, o.x, o.y, o.angle, o.createdAt, u.name AS userName
       FROM xmas_ornaments o
       JOIN users u ON u.id = o.userId
       ORDER BY o.createdAt ASC, o.id ASC
@@ -129,6 +129,7 @@ export function registerXmasRoutes(app: FastifyInstance) {
       sticker: string;
       x: number;
       y: number;
+      angle: number | null;
       createdAt: string;
       userName: string;
     }[];
@@ -149,6 +150,7 @@ export function registerXmasRoutes(app: FastifyInstance) {
         day: manifest.byFile.get(r.sticker)?.day ?? 0,
         x: r.x,
         y: r.y,
+        angle: r.angle,
         createdAt: r.createdAt,
         canDelete: r.userId === user.userId || user.role === 'master',
       };
@@ -181,7 +183,7 @@ export function registerXmasRoutes(app: FastifyInstance) {
       return reply.code(403).send({ error: '크리스마스 트리 기간이 끝났어요.' });
     }
 
-    const body = (request.body || {}) as { sticker?: unknown; x?: unknown; y?: unknown };
+    const body = (request.body || {}) as { sticker?: unknown; x?: unknown; y?: unknown; angle?: unknown };
     if (typeof body.sticker !== 'string' || !manifest.byFile.has(body.sticker)) {
       return reply.code(400).send({ error: '올바른 스티커가 아니에요.' });
     }
@@ -202,9 +204,12 @@ export function registerXmasRoutes(app: FastifyInstance) {
     const createdAt = nowKst();
     const x = Math.round(body.x * 10000) / 10000;
     const y = Math.round(body.y * 10000) / 10000;
+    const angle = typeof body.angle === 'number' && Number.isFinite(body.angle) && Math.abs(body.angle) <= 3.1416
+      ? Math.round(body.angle * 10000) / 10000
+      : null;
     const res = db.prepare(
-      'INSERT INTO xmas_ornaments (userId, sticker, x, y, createdAt) VALUES (?, ?, ?, ?, ?)',
-    ).run(user.userId, body.sticker, x, y, createdAt);
+      'INSERT INTO xmas_ornaments (userId, sticker, x, y, angle, createdAt) VALUES (?, ?, ?, ?, ?, ?)',
+    ).run(user.userId, body.sticker, x, y, angle, createdAt);
 
     const u = db.prepare('SELECT name FROM users WHERE id = ?').get(user.userId) as { name: string } | undefined;
     const entry = manifest.byFile.get(body.sticker)!;
@@ -217,6 +222,7 @@ export function registerXmasRoutes(app: FastifyInstance) {
       day: entry.day,
       x,
       y,
+      angle,
       createdAt,
       canDelete: true,
     });
