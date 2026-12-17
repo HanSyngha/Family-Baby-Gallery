@@ -1,7 +1,16 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { api, type XmasState, type XmasOrnament, ApiError } from '../api';
 import { useBackClose } from '../hooks/useBackClose';
 import { showToast } from './ui/Toast';
+import XmasTree3D, {
+  AUTO_SPEED,
+  IDLE_BEFORE_AUTO_MS,
+  halfWidthAt,
+  isWebGLAvailable,
+  ornamentAngle,
+  wrapAngle,
+  type XmasTree3DHandle,
+} from './XmasTree3D';
 import styles from './XmasTreeModal.module.css';
 
 interface Props {
@@ -26,30 +35,23 @@ function formatPlacedDate(kst: string): string {
   return `${m}월 ${d}일`;
 }
 
-// ── 3D 트리 계산 (SVG viewBox "20 4 320 444" 기준) ──
-// 원뿔: 꼭대기 y=56, 맨 아래 y=400에서 반폭 144. 장식은 그 둘레(각도)와 높이로 놓인다.
+// ── 2D fallback용 상수 (SVG viewBox "20 4 320 444" 기준) ──
 const VB_X = 20, VB_W = 320, VB_Y = 4, VB_H = 444, CX = 180;
-const SURFACE = 0.84; // 장식이 잎 가장자리보다 약간 안쪽에 오게
-function halfWidthAt(svgY: number): number {
-  // 별 근처도 조금은 둘레가 있게(꼭대기에 단 장식끼리 겹치지 않게)
-  return Math.max(16, (144 * (svgY - 56)) / 344 * SURFACE);
+
+function computeInitialRot(initialData: XmasState): number {
+  if (initialData.placedToday || initialData.ornaments.length === 0) return 0;
+  let best = 0;
+  let bestCount = Infinity;
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    const c = initialData.ornaments.filter(o => Math.cos(ornamentAngle(o) - a) > 0.6).length;
+    if (c < bestCount) {
+      bestCount = c;
+      best = a;
+    }
+  }
+  return wrapAngle(-best);
 }
-function wrapAngle(a: number): number {
-  let r = a % (Math.PI * 2);
-  if (r > Math.PI) r -= Math.PI * 2;
-  if (r <= -Math.PI) r += Math.PI * 2;
-  return r;
-}
-/** 옛 장식(각도 없음)은 놓인 x로 정면 쪽 각도를 계산한다 */
-function ornamentAngle(o: XmasOrnament): number {
-  if (typeof o.angle === 'number') return o.angle;
-  const svgX = VB_X + o.x * VB_W;
-  const hw = halfWidthAt(VB_Y + o.y * VB_H);
-  if (hw <= 16) return wrapAngle(o.id * 2.39996); // 꼭대기: 장식마다 다른 쪽으로
-  return Math.asin(Math.max(-1, Math.min(1, (svgX - CX) / hw)));
-}
-const AUTO_SPEED = (Math.PI * 2) / 50; // 50초에 한 바퀴
-const IDLE_BEFORE_AUTO_MS = 4000;
 
 // 18개의 은은한 전구 위치 (SVG viewBox 0 0 360 460 기준)
 const LIGHTS: [number, number, string][] = [
@@ -79,34 +81,28 @@ export default function XmasTreeModal({ initialData, onUpdate, onClose, onGoToDa
   const [selected, setSelected] = useState<XmasOrnament | null>(null);
   const [justPlacedId, setJustPlacedId] = useState<number | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  const tree3DRef = useRef<XmasTree3DHandle>(null);
+  // WebGL이 없거나 실패하면 2D SVG 화면으로 fallback
+  const [use3D, setUse3D] = useState<boolean>(() => isWebGLAvailable());
   // 오늘 고를 수 있는 스티커 중 지금 고른 것, 끌어 옮기는 중인 스티커(손가락 위치)
   const [pickedFile, setPickedFile] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ file: string; x: number; y: number } | null>(null);
   const dragStart = useRef<{ file: string; x: number; y: number; moved: boolean } | null>(null);
 
-  // 트리 회전(라디안). 매 프레임 바뀌므로 ref + 화면용 state
-  const rotRef = useRef(0);
-  const [rot, setRot] = useState(0);
+  // 처음 열 때: 오늘 아직 안 달았으면 가장 빈 쪽이 앞으로 오게
+  const initialRot = useMemo(() => computeInitialRot(initialData), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 2D fallback 전용 회전 상태
+  const rotRef = useRef(initialRot);
+  const [rot, setRot] = useState(initialRot);
   const lastTouchRef = useRef(0); // 마지막으로 사람이 만진 시각 → 잠시 자동 회전 멈춤
   const spinRef = useRef<{ x: number; startRot: number; moved: boolean; id: number } | null>(null);
   const spunRef = useRef(false); // 방금 돌렸으면 그 손떼기를 '누름'으로 치지 않는다
   const tweenRef = useRef<{ from: number; to: number; start: number } | null>(null);
 
-  // 처음 열 때: 오늘 아직 안 달았으면 가장 빈 쪽이 앞으로 오게
+  // 2D fallback 전용 rAF 루프 (3D 모드에서는 XmasTree3D가 자체 rAF 실행)
   useEffect(() => {
-    if (initialData.placedToday || initialData.ornaments.length === 0) return;
-    let best = 0, bestCount = Infinity;
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
-      const c = initialData.ornaments.filter(o => Math.cos(ornamentAngle(o) - a) > 0.6).length;
-      if (c < bestCount) { bestCount = c; best = a; }
-    }
-    rotRef.current = wrapAngle(-best);
-    setRot(rotRef.current);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
+    if (use3D) return;
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     let raf = 0;
     let prev = performance.now();
@@ -126,11 +122,28 @@ export default function XmasTreeModal({ initialData, onUpdate, onClose, onGoToDa
       }
       raf = requestAnimationFrame(tick);
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, []);
+    const start = () => {
+      if (raf !== 0) return;
+      prev = performance.now();
+      raf = requestAnimationFrame(tick);
+    };
+    const stop = () => {
+      if (raf !== 0) { cancelAnimationFrame(raf); raf = 0; }
+    };
+    const onVisibility = () => { if (document.hidden) stop(); else start(); };
+    document.addEventListener('visibilitychange', onVisibility);
+    if (!document.hidden) start();
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [use3D]);
 
   const turnBy = (delta: number) => {
+    if (use3D) {
+      tree3DRef.current?.turnBy(delta);
+      return;
+    }
     lastTouchRef.current = Date.now();
     tweenRef.current = { from: rotRef.current, to: rotRef.current + delta, start: performance.now() };
   };
@@ -194,7 +207,7 @@ export default function XmasTreeModal({ initialData, onUpdate, onClose, onGoToDa
     }
   }, [onUpdate]);
 
-  const placedViews = data.ornaments.map(o => {
+  const placedViews = use3D ? [] : data.ornaments.map(o => {
     const th = ornamentAngle(o) + rot;
     const svgY = VB_Y + o.y * VB_H;
     const svgX = CX + halfWidthAt(svgY) * Math.sin(th);
@@ -226,26 +239,20 @@ export default function XmasTreeModal({ initialData, onUpdate, onClose, onGoToDa
     if (!s || !s.moved) return;
     const rect = stageRef.current?.getBoundingClientRect();
     if (rect && e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
-      void placeAt(s.file, e.clientX, e.clientY);
+      if (use3D) {
+        const hit = tree3DRef.current?.hitTestFoliage(e.clientX, e.clientY);
+        if (hit) void placeOrnament(s.file, hit.x, hit.y, hit.angle);
+      } else {
+        void placeAt(s.file, e.clientX, e.clientY);
+      }
     }
   };
   const onChoiceCancel = () => { dragStart.current = null; setDrag(null); };
 
-  const placeAt = async (file: string, clientX: number, clientY: number) => {
-    if (data.placedToday || busy || !stageRef.current) return;
-    const rect = stageRef.current.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-
-    const rawX = (clientX - rect.left) / rect.width;
-    const rawY = (clientY - rect.top) / rect.height;
-    const x = Math.min(0.92, Math.max(0.08, rawX));
-    const y = Math.min(0.88, Math.max(0.10, rawY));
-    // 지금 돌아간 트리에서 누른 자리 → 트리 둘레 각도
-    const svgX = VB_X + x * VB_W;
-    const hw = halfWidthAt(VB_Y + y * VB_H);
-    const front = Math.asin(Math.max(-1, Math.min(1, (svgX - CX) / hw)));
-    const angle = wrapAngle(front - rotRef.current);
-    lastTouchRef.current = Date.now() + 2500; // 단 자리를 잠깐 보여 준다
+  const placeOrnament = async (file: string, x: number, y: number, angle: number) => {
+    if (data.placedToday || busy) return;
+    if (use3D) tree3DRef.current?.holdAutoRotate(2500);
+    else lastTouchRef.current = Date.now() + 2500; // 단 자리를 잠깐 보여 준다
 
     setBusy(true);
     try {
@@ -271,6 +278,23 @@ export default function XmasTreeModal({ initialData, onUpdate, onClose, onGoToDa
     } finally {
       setBusy(false);
     }
+  };
+
+  const placeAt = async (file: string, clientX: number, clientY: number) => {
+    if (data.placedToday || busy || !stageRef.current) return;
+    const rect = stageRef.current.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+
+    const rawX = (clientX - rect.left) / rect.width;
+    const rawY = (clientY - rect.top) / rect.height;
+    const x = Math.min(0.92, Math.max(0.08, rawX));
+    const y = Math.min(0.88, Math.max(0.10, rawY));
+    // 지금 돌아간 트리에서 누른 자리 → 트리 둘레 각도
+    const svgX = VB_X + x * VB_W;
+    const hw = halfWidthAt(VB_Y + y * VB_H);
+    const front = Math.asin(Math.max(-1, Math.min(1, (svgX - CX) / hw)));
+    const angle = wrapAngle(front - rotRef.current);
+    await placeOrnament(file, x, y, angle);
   };
 
   const handleDelete = async (id: number) => {
@@ -375,123 +399,141 @@ export default function XmasTreeModal({ initialData, onUpdate, onClose, onGoToDa
             <div
               ref={stageRef}
               className={`${styles.treeStage} ${canPlace ? styles.treeStageReady : ''}`}
-              onPointerDown={onStageDown}
-              onPointerMove={onStageMove}
-              onPointerUp={onStageUp}
-              onPointerCancel={() => { spinRef.current = null; }}
+              onPointerDown={use3D ? undefined : onStageDown}
+              onPointerMove={use3D ? undefined : onStageMove}
+              onPointerUp={use3D ? undefined : onStageUp}
+              onPointerCancel={use3D ? undefined : () => { spinRef.current = null; }}
               role={canPlace ? 'button' : undefined}
               aria-label={canPlace ? '트리에서 스티커를 달 자리를 눌러 주세요' : '설이 크리스마스 트리'}
             >
-              {/* 직접 그린 SVG 트리 */}
-              <svg
-                className={styles.treeSvg}
-                viewBox="20 4 320 444"
-                preserveAspectRatio="xMidYMid meet"
-                aria-hidden="true"
-              >
-                <defs>
-                  <linearGradient id="xmasTier1" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#2f855a" />
-                    <stop offset="100%" stopColor="#1e5c3e" />
-                  </linearGradient>
-                  <linearGradient id="xmasTier2" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#297a52" />
-                    <stop offset="100%" stopColor="#184e34" />
-                  </linearGradient>
-                  <linearGradient id="xmasTier3" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#226c48" />
-                    <stop offset="100%" stopColor="#13422b" />
-                  </linearGradient>
-                  <linearGradient id="xmasStar" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#fff3b0" />
-                    <stop offset="100%" stopColor="#f5b700" />
-                  </linearGradient>
-                  <radialGradient id="xmasStarGlow" cx="50%" cy="50%" r="50%">
-                    <stop offset="0%" stopColor="#ffe57f" stopOpacity="0.55" />
-                    <stop offset="100%" stopColor="#ffe57f" stopOpacity="0" />
-                  </radialGradient>
-                </defs>
-
-                {/* 눈 덮인 바닥 */}
-                <ellipse cx="180" cy="436" rx="156" ry="20" fill="rgba(255,255,255,0.16)" />
-
-                {/* 나무 기둥 */}
-                <rect x="154" y="376" width="52" height="58" rx="8" fill="#6b3e26" />
-                <rect x="160" y="376" width="14" height="58" rx="4" fill="#7d4a2e" opacity="0.5" />
-
-                {/* 트리 4단 잎 */}
-                <path d="M180 248 L36 392 Q180 412 324 392 Z" fill="url(#xmasTier3)" />
-                <path d="M180 182 L58 324 Q180 344 302 324 Z" fill="url(#xmasTier2)" />
-                <path d="M180 116 L84 252 Q180 270 276 252 Z" fill="url(#xmasTier1)" />
-                <path d="M180 56 L112 178 Q180 194 248 178 Z" fill="url(#xmasTier1)" />
-
-                {/* 금빛 가랜드 */}
-                <path d="M126 154 Q180 182 234 156" fill="none" stroke="#f7d060" strokeWidth="3.5" strokeLinecap="round" opacity="0.6" />
-                <path d="M96 228 Q180 264 264 230" fill="none" stroke="#f7d060" strokeWidth="3.5" strokeLinecap="round" opacity="0.6" />
-                <path d="M72 302 Q180 344 288 304" fill="none" stroke="#f7d060" strokeWidth="3.5" strokeLinecap="round" opacity="0.6" />
-                <path d="M52 372 Q180 408 308 372" fill="none" stroke="#f7d060" strokeWidth="3.5" strokeLinecap="round" opacity="0.55" />
-
-                {/* 반짝이는 전구 */}
-                {LIGHTS.map(([cx, cy, color], idx) => (
-                  <g key={idx}>
-                    <circle cx={cx} cy={cy} r="7" fill={color} opacity="0.22" />
-                    <circle cx={cx} cy={cy} r="3.4" fill={color} />
-                  </g>
-                ))}
-
-                {/* 꼭대기 별 */}
-                <circle cx="180" cy="40" r="34" fill="url(#xmasStarGlow)" />
-                <polygon
-                  points="180,14 187.5,31.5 206.5,33 192,45.5 196.5,64 180,54 163.5,64 168,45.5 153.5,33 172.5,31.5"
-                  fill="url(#xmasStar)"
-                  stroke="#fff8dc"
-                  strokeWidth="1.5"
-                  strokeLinejoin="round"
+              {use3D ? (
+                <XmasTree3D
+                  ref={tree3DRef}
+                  ornaments={data.ornaments}
+                  justPlacedId={justPlacedId}
+                  initialRot={initialRot}
+                  canPlace={canPlace}
+                  isDraggingSticker={!!drag}
+                  onSelectOrnament={setSelected}
+                  onPlaceAt={(x, y, angle) => {
+                    if (picked) void placeOrnament(picked.file, x, y, angle);
+                  }}
+                  onFallback={() => setUse3D(false)}
                 />
-              </svg>
-
-              {/* 달린 스티커 장식들 — 트리 둘레에서 돌아간다. 뒤쪽은 잎에 가려 흐리게 */}
-              {placedViews.map(({ o, left, top, z }) => {
-                const front = z > 0;
-                const scale = 0.62 + 0.38 * Math.max(0, z);
-                const showTag = z > 0.72 || justPlacedId === o.id;
-                return (
-                  <button
-                    key={o.id}
-                    type="button"
-                    className={`${styles.ornament} ${front ? '' : styles.ornamentBack} ${justPlacedId === o.id ? styles.ornamentPop : ''}`}
-                    style={{
-                      left: `${left * 100}%`,
-                      top: `${top * 100}%`,
-                      transform: `translate(-50%, -50%) scale(${scale.toFixed(3)})`,
-                      zIndex: front ? 3 + Math.round(z * 100) : 0,
-                      opacity: front ? 0.55 + 0.45 * Math.min(1, z * 2.5) : 0.4,
-                    }}
-                    tabIndex={front ? 0 : -1}
-                    onClick={e => {
-                      e.stopPropagation();
-                      if (spunRef.current) { spunRef.current = false; return; }
-                      if (front) setSelected(o);
-                    }}
-                    aria-label={`${o.userName}님이 단 설이 ${o.day}일 스티커 보기`}
+              ) : (
+                <>
+                  {/* 2D fallback: 직접 그린 SVG 트리 */}
+                  <svg
+                    className={styles.treeSvg}
+                    viewBox="20 4 320 444"
+                    preserveAspectRatio="xMidYMid meet"
+                    aria-hidden="true"
                   >
-                    <img
-                      src={api.xmasStickerUrl(o.sticker)}
-                      alt={`설이 ${o.day}일`}
-                      className={styles.ornamentImg}
-                      loading="lazy"
-                      decoding="async"
-                      draggable={false}
+                    <defs>
+                      <linearGradient id="xmasTier1" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#2f855a" />
+                        <stop offset="100%" stopColor="#1e5c3e" />
+                      </linearGradient>
+                      <linearGradient id="xmasTier2" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#297a52" />
+                        <stop offset="100%" stopColor="#184e34" />
+                      </linearGradient>
+                      <linearGradient id="xmasTier3" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#226c48" />
+                        <stop offset="100%" stopColor="#13422b" />
+                      </linearGradient>
+                      <linearGradient id="xmasStar" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#fff3b0" />
+                        <stop offset="100%" stopColor="#f5b700" />
+                      </linearGradient>
+                      <radialGradient id="xmasStarGlow" cx="50%" cy="50%" r="50%">
+                        <stop offset="0%" stopColor="#ffe57f" stopOpacity="0.55" />
+                        <stop offset="100%" stopColor="#ffe57f" stopOpacity="0" />
+                      </radialGradient>
+                    </defs>
+
+                    {/* 눈 덮인 바닥 */}
+                    <ellipse cx="180" cy="436" rx="156" ry="20" fill="rgba(255,255,255,0.16)" />
+
+                    {/* 나무 기둥 */}
+                    <rect x="154" y="376" width="52" height="58" rx="8" fill="#6b3e26" />
+                    <rect x="160" y="376" width="14" height="58" rx="4" fill="#7d4a2e" opacity="0.5" />
+
+                    {/* 트리 4단 잎 */}
+                    <path d="M180 248 L36 392 Q180 412 324 392 Z" fill="url(#xmasTier3)" />
+                    <path d="M180 182 L58 324 Q180 344 302 324 Z" fill="url(#xmasTier2)" />
+                    <path d="M180 116 L84 252 Q180 270 276 252 Z" fill="url(#xmasTier1)" />
+                    <path d="M180 56 L112 178 Q180 194 248 178 Z" fill="url(#xmasTier1)" />
+
+                    {/* 금빛 가랜드 */}
+                    <path d="M126 154 Q180 182 234 156" fill="none" stroke="#f7d060" strokeWidth="3.5" strokeLinecap="round" opacity="0.6" />
+                    <path d="M96 228 Q180 264 264 230" fill="none" stroke="#f7d060" strokeWidth="3.5" strokeLinecap="round" opacity="0.6" />
+                    <path d="M72 302 Q180 344 288 304" fill="none" stroke="#f7d060" strokeWidth="3.5" strokeLinecap="round" opacity="0.6" />
+                    <path d="M52 372 Q180 408 308 372" fill="none" stroke="#f7d060" strokeWidth="3.5" strokeLinecap="round" opacity="0.55" />
+
+                    {/* 반짝이는 전구 */}
+                    {LIGHTS.map(([cx, cy, color], idx) => (
+                      <g key={idx}>
+                        <circle cx={cx} cy={cy} r="7" fill={color} opacity="0.22" />
+                        <circle cx={cx} cy={cy} r="3.4" fill={color} />
+                      </g>
+                    ))}
+
+                    {/* 꼭대기 별 */}
+                    <circle cx="180" cy="40" r="34" fill="url(#xmasStarGlow)" />
+                    <polygon
+                      points="180,14 187.5,31.5 206.5,33 192,45.5 196.5,64 180,54 163.5,64 168,45.5 153.5,33 172.5,31.5"
+                      fill="url(#xmasStar)"
+                      stroke="#fff8dc"
+                      strokeWidth="1.5"
+                      strokeLinejoin="round"
                     />
-                    {showTag && (
-                      <span className={styles.ornamentTag}>
-                        <span className={styles.ornamentName}>{o.userName}</span>
-                        {o.day > 0 && <span className={styles.ornamentDay}>설이 {o.day}일</span>}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+                  </svg>
+
+                  {/* 달린 스티커 장식들 — 트리 둘레에서 돌아간다. 뒤쪽은 잎에 가려 흐리게 */}
+                  {placedViews.map(({ o, left, top, z }) => {
+                    const front = z > 0;
+                    const scale = 0.62 + 0.38 * Math.max(0, z);
+                    const showTag = z > 0.72 || justPlacedId === o.id;
+                    return (
+                      <button
+                        key={o.id}
+                        type="button"
+                        className={`${styles.ornament} ${front ? '' : styles.ornamentBack} ${justPlacedId === o.id ? styles.ornamentPop : ''}`}
+                        style={{
+                          left: `${left * 100}%`,
+                          top: `${top * 100}%`,
+                          transform: `translate(-50%, -50%) scale(${scale.toFixed(3)})`,
+                          zIndex: front ? 3 + Math.round(z * 100) : 0,
+                          opacity: front ? 0.55 + 0.45 * Math.min(1, z * 2.5) : 0.4,
+                        }}
+                        tabIndex={front ? 0 : -1}
+                        onClick={e => {
+                          e.stopPropagation();
+                          if (spunRef.current) { spunRef.current = false; return; }
+                          if (front) setSelected(o);
+                        }}
+                        aria-label={`${o.userName}님이 단 설이 ${o.day}일 스티커 보기`}
+                      >
+                        <img
+                          src={api.xmasStickerUrl(o.sticker)}
+                          alt={`설이 ${o.day}일`}
+                          className={styles.ornamentImg}
+                          loading="lazy"
+                          decoding="async"
+                          draggable={false}
+                        />
+                        {showTag && (
+                          <span className={styles.ornamentTag}>
+                            <span className={styles.ornamentName}>{o.userName}</span>
+                            {o.day > 0 && <span className={styles.ornamentDay}>설이 {o.day}일</span>}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </>
+              )}
 
               {/* 돌리기 버튼 (끌기 어려운 어르신용) */}
               <button type="button" className={`${styles.turnBtn} ${styles.turnLeft}`} aria-label="트리 왼쪽으로 돌리기"
