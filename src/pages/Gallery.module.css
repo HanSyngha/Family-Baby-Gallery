@@ -53,8 +53,18 @@
   white-space: nowrap;
 }
 
-/* 14px로도 안 들어가면(갤폴드 접힘 등) 로고만 남긴다. 14px 제목 폭 ≈ 90px */
+/* 14px 한 줄(≈90px)로 안 들어가면 두 줄로 접는다(땅콩땅콩 / 땅콩콩땅). 크리스마스 트리 버튼이 늘어
+   보통 폰(360~412px)에서 제목이 통째로 사라졌었다(2026-12-19 승하 지적). 두 줄로도 안 되면 로고만. */
 @container (max-width: 89px) {
+  .headerTitle {
+    display: flex;
+    flex-direction: column;
+    font-size: 13px;
+    line-height: 1.12;
+    letter-spacing: -0.5px;
+  }
+}
+@container (max-width: 47px) {
   .headerTitle { display: none; }
 }
 

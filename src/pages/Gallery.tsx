@@ -764,7 +764,7 @@ export default function Gallery({ user, onLogout }: Props) {
           )}
           <img src="/땅땅로고.png" alt="" className={styles.headerLogo} />
           <div className={styles.headerTitleWrap}>
-            <span className={styles.headerTitle}>땅콩땅콩땅콩콩땅</span>
+            <span className={styles.headerTitle}><span>땅콩땅콩</span><span>땅콩콩땅</span></span>
           </div>
         </div>
         <div className={styles.headerRight}>
