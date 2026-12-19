@@ -16,7 +16,6 @@ const Admin = lazy(() => import('./Admin'));
 const XmasTreeModal = lazy(() => import('../components/XmasTreeModal'));
 import DateScrubber from '../components/DateScrubber';
 import styles from './Gallery.module.css';
-import Icon from '../components/ui/Icon';
 import { showToast } from '../components/ui/Toast';
 
 interface Props {
@@ -764,7 +763,7 @@ export default function Gallery({ user, onLogout }: Props) {
           )}
           <img src="/땅땅로고.png" alt="" className={styles.headerLogo} />
           <div className={styles.headerTitleWrap}>
-            <span className={styles.headerTitle}><span>땅콩땅콩</span><span>땅콩콩땅</span></span>
+            <span className={styles.headerTitle}>땅콩땅콩땅콩콩땅</span>
           </div>
         </div>
         <div className={styles.headerRight}>
@@ -783,16 +782,7 @@ export default function Gallery({ user, onLogout }: Props) {
               </svg>
             </button>
           )}
-          {!selectMode && (
-            <button
-              className={styles.selectBtn}
-              onClick={() => navigate('/game')}
-              title="설이 키우기"
-              aria-label="설이 키우기"
-            >
-              <Icon name="baby" size={16} />
-            </button>
-          )}
+          {/* '설이 키우기' 게임 버튼은 숨김(2026-12-19 승하: 제목 자리가 모자라 제목이 사라져서). /game 주소는 그대로 열린다. */}
           {!selectMode && (
             <button className={styles.selectBtn} onClick={() => navigate('/timeline')} title="타임라인" aria-label="타임라인 — 지나온 날 훑어보기">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
