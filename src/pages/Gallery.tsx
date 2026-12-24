@@ -2,7 +2,7 @@ import { useNavigate } from 'react-router-dom';
 import { takeGalleryReturn } from '../lib/galleryReturn';
 import { useState, useCallback, useEffect, useLayoutEffect, useRef, useMemo, lazy, Suspense } from 'react';
 import { api, type User, type MediaItem, type GalleryEvent, type XmasState } from '../api';
-import { getViewerHighResWidth, loadHls } from '../lib/viewerPreload';
+import { loadHls } from '../lib/viewerPreload';
 import { useUploadQueue } from '../hooks/useUploadQueue';
 import { useProcessingStatus } from '../hooks/useProcessingStatus';
 import { uploadFailReason } from '../lib/uploadFailReason';
@@ -66,13 +66,8 @@ export default function Gallery({ user, onLogout }: Props) {
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [sharing, setSharing] = useState(false);
+  // '선택한 항목 재생'에서 뷰어에 넘기는 목록(이름은 옛 랜덤 재생 때 것)
   const [shuffledItems, setShuffledItems] = useState<MediaItem[] | null>(null);
-  const [randomSession, setRandomSession] = useState<{ seed: string; nextCursor: string | null } | null>(null);
-  const randomSessionRef = useRef<{ seed: string; nextCursor: string | null } | null>(null);
-  randomSessionRef.current = randomSession;
-  const loadingMoreRandomRef = useRef(false);
-  const prefetchedRandomRef = useRef<{ seed: string; items: MediaItem[]; nextCursor: string | null; version: string | null } | null>(null);
-  const prefetchingRandomRef = useRef(false);
   const initialLoad = useRef(false);
   const nextCursorRef = useRef<string | null>(null);
   const [allDays, setAllDays] = useState<string[]>([]);
@@ -222,7 +217,6 @@ export default function Gallery({ user, onLogout }: Props) {
   const processing = useProcessingStatus(pollingActive);
 
   const handleUploaded = useCallback(() => {
-    prefetchedRandomRef.current = null;
     setPollingActive(true);
     setTimeout(() => { loadMore(null, sort, { silent: true }); fetchMediaDates(); }, 1500);
   }, [loadMore, sort, fetchMediaDates]);
@@ -269,14 +263,13 @@ export default function Gallery({ user, onLogout }: Props) {
 
   useEffect(() => {
     if (processing.justFinished) {
-      prefetchedRandomRef.current = null;
       loadMore(null, sort, { silent: true });
       fetchMediaDates();
       setPollingActive(false);
     }
   }, [processing.justFinished, loadMore, sort, fetchMediaDates]);
 
-  // 갤러리가 한가할 때 뷰어 청크·hls.js(영상 있을 때)·무작위 첫 묶음(첫 장 1장만 이미지 프리로드) 준비
+  // 갤러리가 한가할 때 뷰어 청크·hls.js(영상 있을 때) 준비
   useEffect(() => {
     if (loading || items.length === 0) return;
     let cancelled = false;
@@ -285,28 +278,6 @@ export default function Gallery({ user, onLogout }: Props) {
       if (cancelled) return;
       void import('../components/MediaViewer');
       if (hasVideo) void loadHls();
-      if (!prefetchedRandomRef.current && !prefetchingRandomRef.current && lightboxIndexRef.current === null) {
-        prefetchingRandomRef.current = true;
-        const verAtStart = mediaVersionRef.current;
-        api.getMediaRandom({ limit: 30 })
-          .then(res => {
-            if (cancelled || res.items.length === 0) return;
-            if (verAtStart !== null && mediaVersionRef.current !== null && mediaVersionRef.current !== verAtStart) return;
-            prefetchedRandomRef.current = {
-              seed: res.seed,
-              items: res.items,
-              nextCursor: res.nextCursor,
-              version: mediaVersionRef.current,
-            };
-            const first = res.items[0];
-            const img = new Image();
-            img.src = first.type === 'video'
-              ? api.thumbUrl(first.id, first.filename, 640)
-              : api.thumbUrl(first.id, first.filename, getViewerHighResWidth());
-          })
-          .catch(() => {})
-          .finally(() => { prefetchingRandomRef.current = false; });
-      }
     };
     let timer: number | undefined;
     let idleId: number | undefined;
@@ -404,7 +375,6 @@ export default function Gallery({ user, onLogout }: Props) {
 
   // 목록·뷰어에서 한 장을 뺀다(지웠을 때, 다른 기기에서 이미 지워진 걸 알았을 때).
   const removeLocal = useCallback((id: number) => {
-    prefetchedRandomRef.current = null;
     const activeList = shuffledItemsRef.current ?? itemsRef.current;
     const nextLen = activeList.filter(i => i.id !== id).length;
     setItems(prev => prev.filter(i => i.id !== id));
@@ -540,7 +510,6 @@ export default function Gallery({ user, onLogout }: Props) {
         return;
       }
 
-      prefetchedRandomRef.current = null;
       setItems(freshItems);
       setNextCursor(freshNext);
       nextCursorRef.current = freshNext;
@@ -657,56 +626,12 @@ export default function Gallery({ user, onLogout }: Props) {
   const closeLightbox = useCallback(() => {
     setLightboxIndex(null);
     setShuffledItems(null);
-    setRandomSession(null);
-    loadingMoreRandomRef.current = false;
-  }, []);
-
-  const startRandomSlideshow = useCallback(async () => {
-    const cached = prefetchedRandomRef.current;
-    if (cached && cached.items.length > 0 && cached.version === mediaVersionRef.current) {
-      prefetchedRandomRef.current = null;
-      setShuffledItems(cached.items);
-      setRandomSession({ seed: cached.seed, nextCursor: cached.nextCursor });
-      setLightboxIndex(0);
-      return;
-    }
-    prefetchedRandomRef.current = null;
-    try {
-      const res = await api.getMediaRandom({ limit: 30 });
-      if (res.items.length === 0) return;
-      setShuffledItems(res.items);
-      setRandomSession({ seed: res.seed, nextCursor: res.nextCursor });
-      setLightboxIndex(0);
-    } catch {
-      showToast('랜덤 재생을 시작하지 못했어요');
-    }
-  }, []);
-
-  const handleLoadMoreRandom = useCallback(() => {
-    const sess = randomSessionRef.current;
-    if (!sess || !sess.nextCursor || loadingMoreRandomRef.current) return;
-    loadingMoreRandomRef.current = true;
-    const { seed, nextCursor: cur } = sess;
-    api.getMediaRandom({ seed, cursor: cur, limit: 30 })
-      .then(res => {
-        if (randomSessionRef.current?.seed !== seed) return;
-        setShuffledItems(prev => {
-          if (!prev) return prev;
-          const have = new Set(prev.map(i => i.id));
-          const fresh = res.items.filter(i => !have.has(i.id));
-          return fresh.length ? [...prev, ...fresh] : prev;
-        });
-        setRandomSession(prev => (prev && prev.seed === seed ? { seed, nextCursor: res.nextCursor } : prev));
-      })
-      .catch(() => {})
-      .finally(() => { loadingMoreRandomRef.current = false; });
   }, []);
 
   // 선택한 항목만 무한 반복 재생
   const playSelected = useCallback(() => {
     const sel = items.filter(i => selectedIds.has(i.id));
     if (sel.length === 0) return;
-    setRandomSession(null);
     setShuffledItems(sel);
     setLightboxIndex(0);
     exitSelectMode();
@@ -786,13 +711,6 @@ export default function Gallery({ user, onLogout }: Props) {
           {!selectMode && (
             <button className={styles.selectBtn} onClick={() => navigate('/timeline')} title="타임라인" aria-label="타임라인 — 지나온 날 훑어보기">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
-            </button>
-          )}
-          {!selectMode && items.length > 0 && (
-            <button className={styles.selectBtn} onClick={startRandomSlideshow} title="랜덤 재생">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                <polygon points="5 3 19 12 5 21 5 3" />
-              </svg>
             </button>
           )}
           {canShare && !selectMode && (
@@ -1108,8 +1026,8 @@ export default function Gallery({ user, onLogout }: Props) {
             onCommentCountChange={handleCommentCountChange}
             onNoteChange={handleNoteChange}
             initialSlideshow={!!shuffledItems}
-            hasMore={randomSession ? !!randomSession.nextCursor : (!shuffledItems && !!nextCursor)}
-            onLoadMore={randomSession ? handleLoadMoreRandom : handleLoadMore}
+            hasMore={!shuffledItems && !!nextCursor}
+            onLoadMore={handleLoadMore}
             events={events}
           />
         </Suspense>

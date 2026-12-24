@@ -295,16 +295,6 @@ export const api = {
   getGameTimeline: () => request<{ birth: string; totalDays: number; days: Record<string, { n: number; v: number }>; events: any[] }>('/game/timeline'),
   getMediaDates: () => request<{ days: string[]; version: string }>('/media/dates'),
   getMediaVersion: () => request<{ version: string }>('/media/version'),
-  getMediaRandom: (opts?: { seed?: string | null; cursor?: string | null; limit?: number }) => {
-    const params = new URLSearchParams();
-    if (opts?.seed) params.set('seed', opts.seed);
-    if (opts?.cursor) params.set('cursor', opts.cursor);
-    if (opts?.limit) params.set('limit', String(opts.limit));
-    const qs = params.toString();
-    return request<{ seed: string; items: MediaItem[]; nextCursor: string | null; total: number }>(
-      `/media/random${qs ? `?${qs}` : ''}`,
-    );
-  },
 
   uploadFile: async (
     file: File,
