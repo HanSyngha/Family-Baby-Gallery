@@ -267,8 +267,7 @@ try { db.exec('CREATE INDEX IF NOT EXISTS idx_xmas_user_date ON xmas_ornaments(u
 // 3D 트리(2026-12-17): 트리 둘레 각도(라디안, 0 = 정면). 옛 장식은 NULL → 화면이 x로 계산
 try { db.exec('ALTER TABLE xmas_ornaments ADD COLUMN angle REAL'); } catch {}
 
-// ── 짱짱월드컵 (한시 기능, 2026-12-26~): 모두에게 같은 후보 64개 + 한 사람 한 번의 결과 ──
-db.exec(`CREATE TABLE IF NOT EXISTS worldcup_pool (mediaId INTEGER PRIMARY KEY)`);
+// ── 짱짱월드컵 (한시 기능, 2026-12-26~): 한 사람 한 번의 결과(후보 목록은 data/worldcup-pool.json) ──
 db.exec(`CREATE TABLE IF NOT EXISTS worldcup_votes (
   userId    INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   first     INTEGER NOT NULL,

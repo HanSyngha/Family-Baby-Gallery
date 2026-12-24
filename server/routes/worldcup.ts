@@ -1,4 +1,6 @@
 import type { FastifyInstance } from 'fastify';
+import fs from 'fs';
+import path from 'path';
 import db from '../db.js';
 import { authenticate } from '../auth.js';
 import { notesAdminFamilyId } from '../notes-access.js';
@@ -6,34 +8,22 @@ import { notesAdminFamilyId } from '../notes-access.js';
 // 짱짱월드컵 (한시 기능, 2026-12-26~). 기간은 KST 기준, 그날까지 포함.
 const AUTO_POPUP_UNTIL = '2026-12-31';
 const VIEW_UNTIL = '2027-01-10';
-const YEAR_FROM = '2026-01-01';
-const YEAR_TO = '2027-01-01';
 const POOL_SIZE = 64;
-const MIN_SECONDS = 3;
+// 고른 후보 id 목록(앞 64개 + 예비). 가족 영상 목록이라 저장소에 넣지 않는다
+const POOL_FILE = path.resolve('data/worldcup-pool.json');
 const POINTS = { first: 3, second: 2, third: 1 };
 
 const todayKst = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
 
-/**
- * 후보 64개는 올해 영상 중 무작위로 한 번만 뽑아 모두에게 같게 준다(사람마다 다르면 표가 거의 안 겹쳐 순위가 안 나온다).
- * 뽑힌 영상이 지워졌으면 그 수만큼 새로 채운다.
- */
-const ensurePool = db.transaction((): number[] => {
-  db.prepare('DELETE FROM worldcup_pool WHERE mediaId NOT IN (SELECT id FROM media)').run();
-  const have = (db.prepare('SELECT COUNT(*) AS n FROM worldcup_pool').get() as { n: number }).n;
-  if (have < POOL_SIZE) {
-    db.prepare(`
-      INSERT INTO worldcup_pool (mediaId)
-      SELECT MIN(id) FROM media
-      WHERE type = 'video' AND createdAt >= ? AND createdAt < ? AND (duration IS NULL OR duration >= ?)
-        AND id NOT IN (SELECT mediaId FROM worldcup_pool)
-        AND (hash IS NULL OR hash NOT IN (SELECT m.hash FROM worldcup_pool p JOIN media m ON m.id = p.mediaId WHERE m.hash IS NOT NULL))
-      GROUP BY COALESCE(hash, id)
-      ORDER BY RANDOM() LIMIT ?
-    `).run(YEAR_FROM, YEAR_TO, MIN_SECONDS, POOL_SIZE - have);
-  }
-  return (db.prepare('SELECT mediaId FROM worldcup_pool ORDER BY mediaId').all() as { mediaId: number }[]).map(r => r.mediaId);
-});
+/** 후보 64개는 가족 반응 + AI 심사로 미리 고른 것을 모두에게 같게 준다(사람마다 다르면 표가 안 겹쳐 순위가 안 나온다). */
+function readPool(): number[] {
+  let ids: unknown;
+  try { ids = JSON.parse(fs.readFileSync(POOL_FILE, 'utf8')); } catch { return []; }
+  if (!Array.isArray(ids)) return [];
+  const exists = db.prepare("SELECT 1 FROM media WHERE id = ? AND type = 'video'");
+  // 뒤쪽은 예비 — 고른 영상이 지워지면 다음 것이 자리를 채운다
+  return ids.filter((id): id is number => Number.isInteger(id) && !!exists.get(id)).slice(0, POOL_SIZE);
+}
 
 interface VoteRow { userId: number; name: string; first: number; second: number; third1: number; third2: number; createdAt: string }
 
@@ -80,7 +70,7 @@ export function registerWorldcupRoutes(app: FastifyInstance) {
     const user = (request as any).user as { userId: number };
     const today = todayKst();
     if (today > VIEW_UNTIL) return { active: false };
-    const pool = ensurePool();
+    const pool = readPool();
     if (pool.length < POOL_SIZE) return { active: false };
     const done = !!db.prepare('SELECT 1 FROM worldcup_votes WHERE userId = ?').get(user.userId);
     const base = { active: true, autoPopup: today <= AUTO_POPUP_UNTIL, done };
@@ -95,8 +85,8 @@ export function registerWorldcupRoutes(app: FastifyInstance) {
     if (todayKst() > VIEW_UNTIL) return reply.code(403).send({ error: '짱짱월드컵이 끝났어요.' });
     const body = (request.body || {}) as { first?: unknown; second?: unknown; thirds?: unknown };
     const ids = [body.first, body.second, ...(Array.isArray(body.thirds) ? body.thirds : [])];
-    const inPool = db.prepare('SELECT 1 FROM worldcup_pool WHERE mediaId = ?');
-    if (ids.length !== 4 || new Set(ids).size !== 4 || !ids.every(id => Number.isInteger(id) && inPool.get(id))) {
+    const pool = new Set(readPool());
+    if (ids.length !== 4 || new Set(ids).size !== 4 || !ids.every(id => pool.has(id as number))) {
       return reply.code(400).send({ error: '결과를 저장하지 못했어요.' });
     }
     // 한 사람 한 번 — 이미 있으면 처음 결과를 그대로 둔다
