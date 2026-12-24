@@ -623,5 +623,7 @@ export const api = {
 
   fileUrl: (id: number, v?: string) => `${BASE}/media/${id}/file?cv=${MEDIA_CV}${v ? `&v=${v}` : ''}`,
   hlsUrl: (id: number) => `${BASE}/media/${id}/hls/playlist.m3u8`,
+  /** hls.js가 직접 받는 재생목록·조각이 401을 받았을 때 세션을 이어 붙인다. */
+  refreshMediaSession: async () => (await refreshSession()) === 'ok',
   downloadUrl: (id: number) => `${BASE}/media/${id}/download`,
 };

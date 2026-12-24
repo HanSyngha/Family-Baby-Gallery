@@ -130,6 +130,12 @@
   opacity: 1;
 }
 
+/* 큰 사진이 위에 다 뜬 뒤(200ms)에야 밑의 썸네일을 지운다 */
+.photoBlurDone {
+  opacity: 0;
+  transition: opacity 200ms ease 200ms;
+}
+
 .photoImg {
   opacity: 0;
   transition: opacity 200ms ease;

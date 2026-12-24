@@ -131,14 +131,27 @@ function makeVideoCursor(row: any): string {
 // 사진·영상 파일은 파일명이 UUID라 내용이 바뀌지 않는다 → 브라우저에 1년 캐시(private: 본인 기기에만).
 const MEDIA_CACHE = 'private, max-age=31536000, immutable';
 
+// 앞부분을 잘게 나눈 재생목록(playlist.fast.m3u8)이 있으면 그것을 준다 — 첫 장면이 빨리 뜬다.
+// data/hls-fast-off 파일을 만들면 재시작 없이 원래 재생목록으로 돌아간다.
+// 원래 것보다 오래된 fast는 다시 변환하기 전의 것이라 쓰지 않는다.
+function pickPlaylist(playlistPath: string): string {
+  const fastPath = path.join(path.dirname(playlistPath), 'playlist.fast.m3u8');
+  if (!fs.existsSync(fastPath) || fs.existsSync(path.join(DATA_DIR, 'hls-fast-off'))) return playlistPath;
+  return fs.statSync(fastPath).mtimeMs >= fs.statSync(playlistPath).mtimeMs ? fastPath : playlistPath;
+}
+
 // 재생목록 안의 조각 주소에 재생목록 수정 시각을 붙인다. 조각은 1년 캐시하므로,
 // 영상을 다시 변환(retranscode)해 같은 이름의 조각이 바뀌면 주소도 바뀌어야 새 조각을 받는다.
 function versionedPlaylist(playlistPath: string): string {
+  // v는 어느 재생목록을 주든 원래 playlist.m3u8의 수정 시각 — 이미 받아 둔 조각 캐시를 그대로 쓴다.
   const v = Math.floor(fs.statSync(playlistPath).mtimeMs).toString(36);
-  return fs.readFileSync(playlistPath, 'utf8')
+  // 잘게 나눈 조각(fast_*)은 다시 만들 수 있어 fast 재생목록의 시각을 붙인다.
+  const picked = pickPlaylist(playlistPath);
+  const fastV = Math.floor(fs.statSync(picked).mtimeMs).toString(36);
+  return fs.readFileSync(picked, 'utf8')
     .replace(/URI="([^"?]+)"/g, `URI="$1?v=${v}"`)
     .split('\n')
-    .map(line => { const t = line.trim(); return t && !t.startsWith('#') ? `${t}?v=${v}` : line; })
+    .map(line => { const t = line.trim(); return t && !t.startsWith('#') ? `${t}?v=${t.startsWith('fast_') ? fastV : v}` : line; })
     .join('\n');
 }
 
@@ -754,7 +767,7 @@ export function registerMediaRoutes(app: FastifyInstance) {
 
     reply.headers({
       'Content-Type': 'application/vnd.apple.mpegurl',
-      'Cache-Control': 'no-cache',
+      'Cache-Control': 'private, max-age=60',
     });
     return reply.send(versionedPlaylist(playlistPath));
   });

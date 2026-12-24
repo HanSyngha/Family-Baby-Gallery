@@ -80,6 +80,9 @@ const WINDOW_SPAN = WINDOW_HALF * 2;
 const WINDOW_REBASE_MARGIN = 200;
 const WINDOW_IMMEDIATE_MARGIN = 10;
 const SLIDESHOW_MS = 4000;
+// 받기 실패 때 자동으로 다시 시도하는 간격
+const PHOTO_RETRY_MS = [1000, 3000];
+const HLS_RETRY_MS = [500, 1500];
 const SWIPE_HINT_INTRO_DELAY_MS = 800;
 const SWIPE_HINT_INTRO_DURATION_MS = 2500;
 const SWIPE_HINT_PHOTO_DELAY_MS = 20_000;
@@ -164,6 +167,8 @@ function PhotoSlide({
   const [fullLoaded, setFullLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
+  const [autoRetry, setAutoRetry] = useState(0);
+  const autoRetryTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
@@ -185,14 +190,27 @@ function PhotoSlide({
   const highWidth = useMemo(() => getViewerHighResWidth(), []);
   const thumbUrl = useMemo(() => getLoadedThumb(item.id) || api.thumbUrl(item.id, item.filename), [item.id, item.filename]);
   const fullBase = api.thumbUrl(item.id, item.filename, highWidth);
-  const fullUrl = retryCount > 0 ? `${fullBase}&retry=${retryCount}` : fullBase;
+  const attempt = retryCount * (PHOTO_RETRY_MS.length + 1) + autoRetry;
+  const fullUrl = attempt > 0 ? `${fullBase}&retry=${attempt}` : fullBase;
   const shouldLoadFull = active || canLoadHighRes;
 
   useEffect(() => {
     setThumbLoaded(false);
     setFullLoaded(false);
     setFailed(false);
+    setAutoRetry(0);
+    return () => clearTimeout(autoRetryTimerRef.current);
   }, [item.id, retryCount]);
+
+  const handleFullError = () => {
+    if (autoRetry < PHOTO_RETRY_MS.length) {
+      clearTimeout(autoRetryTimerRef.current);
+      autoRetryTimerRef.current = setTimeout(() => setAutoRetry(n => n + 1), PHOTO_RETRY_MS[autoRetry]);
+      return;
+    }
+    setFailed(true);
+    if (active) onReadyRef.current?.();
+  };
 
   useEffect(() => {
     if (active && (fullLoaded || failed)) onReadyRef.current?.();
@@ -383,11 +401,11 @@ function PhotoSlide({
     <div className={styles.photoStage} ref={stageRef} onClick={handleClick}>
       {!thumbLoaded && !fullLoaded && !failed && <div className={styles.mediaSkeleton} />}
       <div className={styles.zoomSurface} ref={surfaceRef}>
-        {!fullLoaded && !failed && (
+        {!failed && (
           <img
             src={thumbUrl}
             alt=""
-            className={styles.photoBlur}
+            className={`${styles.photoBlur} ${fullLoaded ? styles.photoBlurDone : ''}`}
             onLoad={() => setThumbLoaded(true)}
             draggable={false}
           />
@@ -400,7 +418,7 @@ function PhotoSlide({
             decoding="async"
             className={`${styles.photoImg} ${fullLoaded ? styles.photoReady : ''}`}
             onLoad={() => { setFullLoaded(true); if (active) onReadyRef.current?.(); }}
-            onError={() => { setFailed(true); if (active) onReadyRef.current?.(); }}
+            onError={handleFullError}
             draggable={false}
           />
         )}
@@ -408,7 +426,7 @@ function PhotoSlide({
       {failed && (
         <div className={styles.mediaError} onClick={e => e.stopPropagation()}>
           <span>불러오지 못했어요</span>
-          <button type="button" className={styles.retryBtn} onClick={() => setRetryCount(c => c + 1)}>
+          <button type="button" className={styles.retryBtn} onClick={() => { setAutoRetry(0); setRetryCount(c => c + 1); }}>
             다시 시도
           </button>
         </div>
@@ -467,6 +485,8 @@ function VideoSlide({
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
   const prevTimeRef = useRef(0);
+  // 안 보이는 동안 재생 준비에 실패한 이웃 — 현재 장이 되면 처음부터 다시 시도한다
+  const retryWhenActiveRef = useRef(false);
   const shouldLoad = active || canPreload;
   const posterUrl = useMemo(() => getLoadedThumb(item.id) || api.thumbUrl(item.id, item.filename, 640), [item.id, item.filename]);
 
@@ -501,6 +521,10 @@ function VideoSlide({
     let hls: HlsType | null = null;
     let usingFallback = false;
     let cancelled = false;
+    let networkTries = 0;
+    let mediaRecovered = false;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    retryWhenActiveRef.current = false;
     setLoading(true);
     setFailed(false);
 
@@ -525,6 +549,14 @@ function VideoSlide({
 
     const useFallback = () => {
       if (cancelled) return;
+      // 안 보이는 이웃 영상은 무거운 원본을 받지 않는다
+      if (!activeRef.current) {
+        retryWhenActiveRef.current = true;
+        hls?.destroy();
+        hls = null;
+        hlsRef.current = null;
+        return;
+      }
       if (usingFallback) {
         setLoading(false);
         setFailed(true);
@@ -540,9 +572,29 @@ function VideoSlide({
       video.addEventListener('loadedmetadata', playIfActive, { once: true });
     };
 
+    // 디코드 오류: 재생기를 한 번 다시 붙여 보고, 또 나면 원본으로
+    const recoverMedia = () => {
+      if (cancelled || !hls) return;
+      if (mediaRecovered) {
+        useFallback();
+        return;
+      }
+      mediaRecovered = true;
+      const at = video.currentTime;
+      video.addEventListener('loadedmetadata', playIfActive, { once: true });
+      hls.recoverMediaError();
+      // 치명 오류 때 hls.js가 받기를 멈춰 두므로 직접 다시 시작한다
+      hls.startLoad(at > 0 ? at : -1);
+    };
+
+    const onVideoError = () => {
+      if (!hls) useFallback();
+      else if (video.error) recoverMedia();
+    };
+
     video.muted = mutedRef.current;
     video.playsInline = true;
-    video.addEventListener('error', useFallback);
+    video.addEventListener('error', onVideoError);
 
     const setupNativeOrFallback = () => {
       if (cancelled) return;
@@ -550,9 +602,7 @@ function VideoSlide({
         video.src = hlsUrl;
         video.addEventListener('loadedmetadata', playIfActive, { once: true });
       } else {
-        usingFallback = true;
-        video.src = fallbackUrl;
-        video.addEventListener('loadedmetadata', playIfActive, { once: true });
+        useFallback();
       }
     };
 
@@ -571,8 +621,36 @@ function VideoSlide({
           hls.loadSource(hlsUrl);
           hls.attachMedia(video);
           hls.on(Hls.Events.MANIFEST_PARSED, playIfActive);
+          hls.on(Hls.Events.FRAG_BUFFERED, () => { networkTries = 0; });
           hls.on(Hls.Events.ERROR, (_ev, data) => {
-            if (data.fatal) useFallback();
+            const code = data.response?.code ?? 0;
+            // 조각 401은 hls.js가 치명으로 올리지 않고 30초 넘게 같은 토큰으로 되풀이한다 → 바로 갱신한다
+            if (cancelled || !hls || (!data.fatal && code !== 401)) return;
+            if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+              // 404 등은 다시 받아도 같다(HLS가 없는 영상) → 기다리지 않고 바로 원본으로
+              const permanent = code >= 400 && code < 500 && code !== 401 && code !== 408 && code !== 429;
+              if (!permanent && networkTries < HLS_RETRY_MS.length) {
+                const wait = HLS_RETRY_MS[networkTries++];
+                const playlistStage = !data.frag;
+                const again = () => {
+                  if (cancelled || !hls) return;
+                  if (playlistStage) hls.loadSource(hlsUrl);
+                  else hls.startLoad();
+                };
+                clearTimeout(retryTimer);
+                if (code === 401) {
+                  hls.stopLoad();
+                  void api.refreshMediaSession().then(again);
+                } else {
+                  retryTimer = setTimeout(again, wait);
+                }
+                return;
+              }
+            } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !/codec/i.test(data.details)) {
+              recoverMedia();
+              return;
+            }
+            useFallback();
           });
         } else {
           setupNativeOrFallback();
@@ -586,13 +664,18 @@ function VideoSlide({
 
     return () => {
       cancelled = true;
-      video.removeEventListener('error', useFallback);
+      clearTimeout(retryTimer);
+      video.removeEventListener('error', onVideoError);
       hls?.destroy();
       hlsRef.current = null;
       video.removeAttribute('src');
       video.load();
     };
   }, [item.id, item.filename, retryCount, shouldLoad]);
+
+  useEffect(() => {
+    if (active && retryWhenActiveRef.current) setRetryCount(c => c + 1);
+  }, [active]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -698,7 +781,7 @@ function VideoSlide({
       {failed && (
         <div className={styles.mediaError} onClick={e => e.stopPropagation()}>
           <span>불러오지 못했어요</span>
-          <button type="button" className={styles.retryBtn} onClick={() => setRetryCount(c => c + 1)}>
+          <button type="button" className={styles.retryBtn} onClick={() => { setFailed(false); setRetryCount(c => c + 1); }}>
             다시 시도
           </button>
         </div>
