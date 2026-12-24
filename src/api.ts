@@ -225,33 +225,26 @@ export interface Timeline {
   years: { year: string; total: number; months: { ym: string; total: number; items: TimelineItem[] }[] }[];
 }
 
-export interface XmasSticker {
-  file: string;
-  day: number;
+export interface WorldcupVideo { id: number; filename: string; createdAt: string }
+/** points·voters·people은 승하·하람에게만 온다 */
+export interface WorldcupRankItem extends WorldcupVideo {
+  rank: number;
+  points?: number;
+  voters?: { name: string; place: 1 | 2 | 3 }[];
 }
-export interface XmasOrnament {
-  id: number;
-  userId: number;
-  userName: string;
-  sticker: string;
-  day: number;
-  x: number;
-  y: number;
-  /** 트리 둘레 각도(라디안, 0 = 정면). 옛 장식은 null */
-  angle?: number | null;
-  createdAt: string;
-  canDelete: boolean;
+export interface WorldcupPerson {
+  name: string;
+  at: string;
+  first: WorldcupVideo | null;
+  second: WorldcupVideo | null;
+  thirds: (WorldcupVideo | null)[];
 }
-export interface XmasState {
+export interface WorldcupState {
   active: boolean;
-  autoPopup: boolean;
-  today: string;
-  ornaments: XmasOrnament[];
-  placedToday: boolean;
-  todayOrnamentId: number | null;
-  todaySticker: XmasSticker | null;
-  /** 오늘 고를 수 있는 스티커(최대 5장). 옛 서버 응답에는 없을 수 있다. */
-  todayChoices?: XmasSticker[];
+  autoPopup?: boolean;
+  done?: boolean;
+  candidates?: WorldcupVideo[];
+  ranking?: { items: WorldcupRankItem[]; people?: WorldcupPerson[] };
 }
 
 export const api = {
@@ -613,13 +606,10 @@ export const api = {
     if (w) q.set('w', String(w));
     return `${BASE}/media/${id}/thumb?${q}`;
   },
-  // 크리스마스 '설이 트리 꾸미기' (한시 기능)
-  getXmas: () => request<XmasState>('/xmas'),
-  addXmasOrnament: (sticker: string, x: number, y: number, angle?: number) =>
-    request<XmasOrnament>('/xmas/ornaments', { method: 'POST', body: JSON.stringify({ sticker, x, y, angle }) }),
-  deleteXmasOrnament: (id: number) =>
-    request<{ ok: boolean }>(`/xmas/ornaments/${id}`, { method: 'DELETE' }),
-  xmasStickerUrl: (file: string) => `${BASE}/xmas/stickers/${encodeURIComponent(file)}`,
+  // 짱짱월드컵 (한시 기능)
+  getWorldcup: () => request<WorldcupState>('/worldcup'),
+  submitWorldcup: (r: { first: number; second: number; thirds: number[] }) =>
+    request<WorldcupState>('/worldcup', { method: 'POST', body: JSON.stringify(r) }),
 
   fileUrl: (id: number, v?: string) => `${BASE}/media/${id}/file?cv=${MEDIA_CV}${v ? `&v=${v}` : ''}`,
   hlsUrl: (id: number) => `${BASE}/media/${id}/hls/playlist.m3u8`,

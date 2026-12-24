@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { takeGalleryReturn } from '../lib/galleryReturn';
 import { useState, useCallback, useEffect, useLayoutEffect, useRef, useMemo, lazy, Suspense } from 'react';
-import { api, type User, type MediaItem, type GalleryEvent, type XmasState } from '../api';
+import { api, type User, type MediaItem, type GalleryEvent, type WorldcupState } from '../api';
 import { loadHls } from '../lib/viewerPreload';
 import { useUploadQueue } from '../hooks/useUploadQueue';
 import { useProcessingStatus } from '../hooks/useProcessingStatus';
@@ -13,7 +13,7 @@ import MediaGrid from '../components/MediaGrid';
 const MediaViewer = lazy(() => import('../components/MediaViewer'));
 const UploadModal = lazy(() => import('../components/UploadModal'));
 const Admin = lazy(() => import('./Admin'));
-const XmasTreeModal = lazy(() => import('../components/XmasTreeModal'));
+const WorldcupModal = lazy(() => import('../components/WorldcupModal'));
 import DateScrubber from '../components/DateScrubber';
 import styles from './Gallery.module.css';
 import { showToast } from '../components/ui/Toast';
@@ -60,8 +60,8 @@ export default function Gallery({ user, onLogout }: Props) {
   const [showUpload, setShowUpload] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [showAdmin, setShowAdmin] = useState(false);
-  const [xmasData, setXmasData] = useState<XmasState | null>(null);
-  const [showXmas, setShowXmas] = useState(false);
+  const [worldcup, setWorldcup] = useState<WorldcupState | null>(null);
+  const [showWorldcup, setShowWorldcup] = useState(false);
   const [sort, setSort] = useState<SortMode>('recent');
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
@@ -155,26 +155,23 @@ export default function Gallery({ user, onLogout }: Props) {
   // 크리스마스 '설이 트리 꾸미기' (한시 기능): 기간 중이면 세션당 1회 자동 팝업
   useEffect(() => {
     let alive = true;
-    api.getXmas().then(d => {
+    api.getWorldcup().then(d => {
       if (!alive) return;
-      setXmasData(d);
-      if (d.autoPopup) {
-        try {
-          if (!sessionStorage.getItem('xmas_tree_seen_2026')) {
-            sessionStorage.setItem('xmas_tree_seen_2026', '1');
-            setShowXmas(true);
-          }
-        } catch {
-          setShowXmas(true);
-        }
-      }
+      setWorldcup(d);
+      if (!d.active || !d.autoPopup) return;
+      // 앱을 켤 때마다 한 번: 안 한 사람은 월드컵, 한 사람은 순위표
+      try {
+        if (sessionStorage.getItem('worldcup_seen_2026')) return;
+        sessionStorage.setItem('worldcup_seen_2026', '1');
+      } catch { /* 저장이 막힌 브라우저는 그냥 띄운다 */ }
+      setShowWorldcup(true);
     }).catch(() => {});
     return () => { alive = false; };
   }, []);
 
-  const openXmas = useCallback(() => {
-    setShowXmas(true);
-    api.getXmas().then(d => setXmasData(d)).catch(() => {});
+  // 순위가 실시간이라 열 때마다 새로 받는다
+  const openWorldcup = useCallback(() => {
+    api.getWorldcup().then(d => { setWorldcup(d); setShowWorldcup(d.active); }).catch(() => showToast('잠시 후 다시 눌러 주세요'));
   }, []);
 
   const allMonths = useMemo(() => {
@@ -692,19 +689,9 @@ export default function Gallery({ user, onLogout }: Props) {
           </div>
         </div>
         <div className={styles.headerRight}>
-          {!selectMode && xmasData?.active && (
-            <button
-              className={styles.selectBtn}
-              onClick={openXmas}
-              title="설이 트리 꾸미기"
-              aria-label="설이 트리 꾸미기"
-              style={{ color: '#1f7a4c', borderColor: 'rgba(31,122,76,0.35)' }}
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <polygon points="12,2 13.4,5 16.6,5.3 14.1,7.3 14.9,10.4 12,8.7 9.1,10.4 9.9,7.3 7.4,5.3 10.6,5" fill="#eab308" />
-                <path d="M12 7 L6.5 14 H10 L5 20 H19 L14 14 H17.5 Z" fill="#1f7a4c" />
-                <rect x="10.8" y="20" width="2.4" height="2.6" rx="0.6" fill="#7c4a2d" />
-              </svg>
+          {!selectMode && worldcup?.active && (
+            <button className={styles.selectBtn} onClick={openWorldcup} title="짱짱월드컵" aria-label="짱짱월드컵">
+              <span aria-hidden="true" style={{ fontSize: 18, lineHeight: 1 }}>🏆</span>
             </button>
           )}
           {/* '설이 키우기' 게임 버튼은 숨김(2026-12-19 승하: 제목 자리가 모자라 제목이 사라져서). /game 주소는 그대로 열린다. */}
@@ -1050,14 +1037,9 @@ export default function Gallery({ user, onLogout }: Props) {
         </div>
       )}
 
-      {showXmas && xmasData?.active && (
+      {showWorldcup && worldcup?.active && (
         <Suspense fallback={null}>
-          <XmasTreeModal
-            initialData={xmasData}
-            onUpdate={setXmasData}
-            onClose={() => setShowXmas(false)}
-            onGoToDate={date => { setShowXmas(false); void jumpToDay(date); }}
-          />
+          <WorldcupModal userId={user.id} initialData={worldcup} onUpdate={setWorldcup} onClose={() => setShowWorldcup(false)} />
         </Suspense>
       )}
     </div>
