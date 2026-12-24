@@ -538,7 +538,9 @@ function VideoSlide({
       video.muted = mutedRef.current;
       const p = video.play();
       if (p && typeof p.catch === 'function') {
-        p.catch(() => {
+        p.catch((err: unknown) => {
+          // 영상을 붙이는 중 취소된 재생(AbortError)은 소리가 막힌 게 아니다 — 음소거로 바꾸지 않는다
+          if ((err as Error)?.name !== 'NotAllowedError') return;
           if (cancelled || !activeRef.current || pausedRef.current) return;
           if (!video.muted) {
             video.muted = true;
@@ -693,7 +695,9 @@ function VideoSlide({
       video.muted = mutedRef.current;
       const p = video.play();
       if (p && typeof p.catch === 'function') {
-        p.catch(() => {
+        p.catch((err: unknown) => {
+          // 영상을 붙이는 중 취소된 재생(AbortError)은 소리가 막힌 게 아니다 — 음소거로 바꾸지 않는다
+          if ((err as Error)?.name !== 'NotAllowedError') return;
           if (!activeRef.current || pausedRef.current) return;
           if (!video.muted) {
             video.muted = true;
