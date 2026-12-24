@@ -1,5 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, type ReactNode } from 'react';
 import type HlsType from 'hls.js';
+import { guardFastSeek } from '../lib/hlsFastSeek';
 import { api, type GalleryEvent, type MediaItem, type NoteInfo, type User } from '../api';
 import { getViewerHighResWidth, getLoadedThumb, loadHls } from '../lib/viewerPreload';
 import { useBackClose } from '../hooks/useBackClose';
@@ -524,6 +525,7 @@ function VideoSlide({
     let networkTries = 0;
     let mediaRecovered = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let stopSeekGuard: (() => void) | undefined;
     retryWhenActiveRef.current = false;
     setLoading(true);
     setFailed(false);
@@ -621,6 +623,7 @@ function VideoSlide({
           hls.loadSource(hlsUrl);
           hls.attachMedia(video);
           hls.on(Hls.Events.MANIFEST_PARSED, playIfActive);
+          stopSeekGuard = guardFastSeek(Hls, hls, video);
           hls.on(Hls.Events.FRAG_BUFFERED, () => { networkTries = 0; });
           hls.on(Hls.Events.ERROR, (_ev, data) => {
             const code = data.response?.code ?? 0;
@@ -665,6 +668,7 @@ function VideoSlide({
     return () => {
       cancelled = true;
       clearTimeout(retryTimer);
+      stopSeekGuard?.();
       video.removeEventListener('error', onVideoError);
       hls?.destroy();
       hlsRef.current = null;
