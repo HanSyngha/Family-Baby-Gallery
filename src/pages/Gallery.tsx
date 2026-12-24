@@ -15,6 +15,7 @@ const UploadModal = lazy(() => import('../components/UploadModal'));
 const Admin = lazy(() => import('./Admin'));
 const XmasTreeModal = lazy(() => import('../components/XmasTreeModal'));
 import DateScrubber from '../components/DateScrubber';
+import { useXmasTheme, XmasGarland, XmasSnow } from '../components/XmasTheme';
 import styles from './Gallery.module.css';
 import { showToast } from '../components/ui/Toast';
 
@@ -62,6 +63,7 @@ export default function Gallery({ user, onLogout }: Props) {
   const [showAdmin, setShowAdmin] = useState(false);
   const [xmasData, setXmasData] = useState<XmasState | null>(null);
   const [showXmas, setShowXmas] = useState(false);
+  const xmasTheme = useXmasTheme();
   const [sort, setSort] = useState<SortMode>('recent');
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
@@ -674,8 +676,10 @@ export default function Gallery({ user, onLogout }: Props) {
   const fromFamily = (() => { try { return sessionStorage.getItem('peanut_from_family') === '1'; } catch { return false; } })();
 
   return (
-    <div className={styles.layout}>
+    <div className={styles.layout} data-xmas={xmasTheme || undefined}>
+      {xmasTheme && <XmasSnow paused={lightboxOpen || showXmas || showUpload || showAdmin} />}
       <header className={styles.header}>
+        {xmasTheme && <XmasGarland />}
         <div className={styles.headerLeft}>
           {fromFamily && user.role === 'master' && (
             <button
