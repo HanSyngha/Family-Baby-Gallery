@@ -334,8 +334,17 @@ export default function WorldcupModal({ userId, initialData, onUpdate, onClose }
       <>
         <div className={styles.center}>
           <div className={styles.trophy} aria-hidden="true">🏆</div>
-          <h3>올해 최고의 설이 영상은?</h3>
-          <p>영상 두 개 중 더 좋은 쪽을 눌러 주세요.<br />64개 중에서 1등을 뽑아요. <b>한 사람 한 번</b>이에요.</p>
+          {game.picks.length > 0 ? (
+            <>
+              <h3>이어서 하시겠어요?</h3>
+              <p>지난번에 <b>{game.picks.length}번</b> 고르셨어요.<br />고른 것은 그대로 있어요.</p>
+            </>
+          ) : (
+            <>
+              <h3>올해 최고의 설이 영상은?</h3>
+              <p>영상 두 개 중 더 좋은 쪽을 눌러 주세요.<br />64개 중에서 1등을 뽑아요. <b>한 사람 한 번</b>이에요.</p>
+            </>
+          )}
           <ul className={styles.guide}>
             {game.picks.length > 0
               ? <li>이제 <b>{candidates.length - 1 - game.picks.length}번</b>만 더 고르면 돼요.</li>
