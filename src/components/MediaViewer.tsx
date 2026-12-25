@@ -2208,7 +2208,8 @@ export default function MediaViewer({
                 onReady={i === effectiveIndex ? markActiveReady : undefined}
                 muted={muted}
                 paused={paused && i === effectiveIndex}
-                loop={!slideshow}
+                // 시트가 열려 있는 동안은 되풀이해서 'ended'(다음 장)가 안 나게 한다 — 닫으면 끝까지 재생한 뒤 이어서 넘어간다
+                loop={!slideshow || activeSheet !== null}
                 onEnded={handleVideoSlideshowEnded}
                 onCycleEnd={i === effectiveIndex ? handleVideoCycleEnd : undefined}
                 onTime={i === effectiveIndex ? handleVideoTime : undefined}
