@@ -169,16 +169,20 @@ export default function MediaGrid({ items, onItemClick, onLoadMore, hasMore, loa
   // 640px 이상에선 CSS가 !important로 열 수를 고정하므로 그 값을, 그 아래에선 columns를 쓴다.
   const cellSizes = `(min-width:1400px) 20vw, (min-width:1024px) 25vw, (min-width:640px) 33vw, ${Math.round(100 / (columns || 2))}vw`;
 
+  const itemClickRef = useRef(onItemClick);
+  itemClickRef.current = onItemClick;
+  const stableClick = useCallback((idx: number) => itemClickRef.current(idx), []);
   const renderCard = (item: MediaItem, globalIndex: number, animIndex: number) => (
     <MediaCard
       key={item.id}
       item={item}
       index={animIndex}
       priority={globalIndex < 8}
-      onClick={() => onItemClick(globalIndex)}
+      clickIndex={globalIndex}
+      onClickIndex={stableClick}
       selectMode={selectMode}
       selected={selectedIds?.has(item.id)}
-      onLongPress={onLongPress ? () => onLongPress(item.id) : undefined}
+      onLongPressId={onLongPress}
       sizes={cellSizes}
     />
   );
