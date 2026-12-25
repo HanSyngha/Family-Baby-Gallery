@@ -3,11 +3,13 @@
 .header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0; }
 .header h2 { font-size: clamp(20px, 5.6vw, 28px); font-weight: 800; color: #ffe08a; letter-spacing: -0.02em; }
 .header p { font-size: 17px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.round { transform-origin: 0 50%; animation: roundIn 450ms ease-out; }
 .closeX { flex-shrink: 0; width: 52px; height: 52px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.4); background: rgba(0, 0, 0, 0.35); color: #fff; font-size: 24px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
 
 .primary, .secondary { flex-shrink: 0; width: 100%; max-width: 520px; margin: 0 auto; min-height: 54px; border-radius: 16px; font: inherit; font-size: 19px; font-weight: 800; cursor: pointer; }
 .primary { border: 0; background: #ffd34d; color: #2b1a4f; }
 .secondary { border: 2px solid rgba(255, 255, 255, 0.35); background: transparent; color: #fff; font-size: 17px; min-height: 48px; }
+.primary:disabled { opacity: 0.6; cursor: default; }
 .secondary:disabled { opacity: 0.35; cursor: default; }
 .primary:active, .secondary:active:not(:disabled) { transform: scale(0.98); }
 
@@ -16,6 +18,19 @@
 .center p { font-size: 18px; line-height: 1.6; color: #e6dcff; word-break: keep-all; margin-bottom: 8px; }
 .center b { color: #ffe08a; }
 .trophy { font-size: 84px; line-height: 1; }
+.guide { list-style: none; width: 100%; max-width: 520px; box-sizing: border-box; margin: 0; padding: 12px 14px; border-radius: 16px; background: rgba(255, 255, 255, 0.09); display: flex; flex-direction: column; gap: 6px; text-align: left; font-size: 17px; line-height: 1.5; word-break: keep-all; }
+.guide li { padding-left: 16px; text-indent: -16px; }
+.guide li::before { content: '•'; display: inline-block; width: 16px; text-indent: 0; color: #ffe08a; }
+
+.confirm { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-rows: auto minmax(120px, 1fr) auto; gap: 10px; text-align: center; }
+.confirmHead { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.confirmHead .trophy { font-size: 48px; animation: trophyIn 500ms ease-out both; }
+.confirm h3 { font-size: clamp(21px, 6vw, 30px); font-weight: 800; word-break: keep-all; }
+.winner { position: relative; min-height: 0; width: 100%; max-width: 720px; margin: 0 auto; box-sizing: border-box; border: 4px solid #ffd34d; border-radius: 18px; overflow: hidden; background: #000; animation: winnerIn 450ms ease-out both; }
+.winner .date { max-width: calc(100% - 20px); }
+.confirmActions { display: flex; flex-direction: column; gap: 8px; animation: settle 1500ms linear; }
+.confirmActions p { font-size: 18px; line-height: 1.5; color: #e6dcff; word-break: keep-all; }
+.confirm b { color: #ffe08a; }
 
 .progress { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.18); overflow: hidden; flex-shrink: 0; }
 .progress span { display: block; height: 100%; background: #ffd34d; border-radius: 3px; transition: width 300ms ease; }
@@ -26,14 +41,16 @@
 .side[data-state='lose'] { opacity: 0.25; transform: scale(0.96); }
 .video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .pickArea { position: absolute; inset: 0; border: 0; background: linear-gradient(180deg, transparent 62%, rgba(0, 0, 0, 0.72) 100%); color: #fff; font: inherit; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding: 10px; }
-.date { position: absolute; top: 10px; left: 10px; padding: 4px 10px; border-radius: 12px; background: rgba(0, 0, 0, 0.55); font-size: 14px; font-weight: 600; }
-.pickLabel { padding: 9px 22px; border-radius: 22px; background: #ffd34d; color: #2b1a4f; font-size: 18px; font-weight: 800; }
+.date { position: absolute; top: 10px; left: 10px; max-width: calc(100% - 122px); padding: 4px 10px; border-radius: 12px; background: rgba(0, 0, 0, 0.55); font-size: 14px; font-weight: 600; text-align: left; word-break: keep-all; }
+.pickLabel { padding: 9px 22px; border-radius: 22px; background: #ffd34d; color: #2b1a4f; font-size: 18px; font-weight: 800; animation: settle 700ms linear; }
 .sound { position: absolute; top: 6px; right: 6px; min-height: 44px; padding: 0 14px; border-radius: 22px; border: 1px solid rgba(255, 255, 255, 0.35); background: rgba(0, 0, 0, 0.55); color: #fff; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
 .vs { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 48px; height: 48px; border-radius: 50%; background: #e8386d; border: 3px solid #fff; display: flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 900; pointer-events: none; }
+.loading { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 8px 14px; border-radius: 16px; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 15px; font-weight: 700; white-space: nowrap; pointer-events: none; animation: appear 200ms 500ms both; }
 .retry { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 1; min-height: 48px; padding: 0 16px; border-radius: 14px; border: 0; background: #fff; color: #2b1a4f; font: inherit; font-size: 15px; font-weight: 700; }
 
 .scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
 .scroll h3 { font-size: 18px; font-weight: 800; margin-bottom: 8px; }
+.count { font-size: 17px; font-weight: 700; color: #e6dcff; text-align: center; margin-bottom: 10px; word-break: keep-all; }
 .mine, .person { background: rgba(255, 255, 255, 0.09); border-radius: 18px; padding: 12px; margin-bottom: 12px; }
 .podium { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .podiumCard { min-width: 0; border: 0; background: none; color: #fff; font: inherit; padding: 0; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
@@ -58,12 +75,41 @@
 .watch { position: absolute; inset: 0; z-index: 2; background: #000; }
 .watch .closeX { position: absolute; top: max(12px, env(safe-area-inset-top)); right: 12px; }
 
+@keyframes settle { 0%, 70% { opacity: 0.4; } }
+@keyframes appear { from { opacity: 0; } }
+@keyframes roundIn { from { transform: scale(1.3); color: #ffd34d; } }
+@keyframes winnerIn { from { opacity: 0; transform: scale(0.9); } }
+@keyframes trophyIn { 0% { opacity: 0; transform: translateY(-14px) scale(0.5); } 60% { transform: scale(1.2); } }
+
 @media (min-width: 720px), (orientation: landscape) {
   .versus { grid-template-rows: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
+@media (max-width: 719px) and (orientation: portrait) {
+  /* 위아래 배치: 가운데 VS 배지가 위 영상의 버튼과 아래 영상의 날짜를 덮지 않게 비켜 둔다 */
+  .side:first-child .pickArea { padding-bottom: 26px; }
+  .side:nth-child(2) .date { top: 26px; }
+  .side:nth-child(2) .sound { top: 22px; }
+}
+@media (max-height: 420px) {
+  /* 폰 가로 방향: 버튼이 잘리지 않게 트로피를 빼고, 확인 화면은 영상 옆에 버튼을 둔다 */
+  .trophy { display: none; }
+  .confirm { grid-template-rows: auto auto; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-content: center; }
+  .winner { grid-row: 1 / 3; height: 100%; }
+}
+@media (max-height: 420px) and (orientation: landscape) {
+  /* 시작 화면: 왼쪽에 제목·설명, 오른쪽에 안내 */
+  .center { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-content: safe center; column-gap: 16px; row-gap: 6px; }
+  .center h3 { grid-column: 1; align-self: end; }
+  .center p { grid-column: 1; align-self: start; margin-bottom: 0; }
+  .guide { grid-column: 2; grid-row: 1 / 3; align-self: center; }
+}
 @media (max-width: 320px) {
+  .trophy { font-size: 56px; }
   .podium { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rankNo { flex-basis: 44px; font-size: 17px; }
   .rankRow { gap: 8px; }
 }
-@media (prefers-reduced-motion: reduce) { .side, .progress span { transition: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .side, .progress span { transition: none; }
+  .round, .pickLabel, .confirmActions, .winner, .confirmHead .trophy { animation: none; }
+}

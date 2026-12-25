@@ -60,6 +60,11 @@ function play({ order, picks }: Game) {
   };
 }
 
+/** 새 화면이 뜬 뒤 이만큼은 누름을 받지 않는다 — 반응이 없는 줄 알고 한 번 더 누른 것이 다음 판을 고르지 않게 */
+const SETTLE_MS = 700;
+/** 저장 확인 화면은 되돌릴 수 없는 일이라 더 길게 */
+const CONFIRM_SETTLE_MS = 1500;
+
 const roundName = (n: number) => (n === 2 ? '결승' : n === 4 ? '준결승' : `${n}강`);
 
 function loadGame(key: string, ids: number[]): Game {
@@ -77,6 +82,7 @@ function LoopVideo({ video, muted, controls }: { video: WorldcupVideo; muted: bo
   const ref = useRef<HTMLVideoElement>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const el = ref.current;
@@ -86,7 +92,10 @@ function LoopVideo({ video, muted, controls }: { video: WorldcupVideo; muted: bo
     let cancelled = false;
     let retried = false;
     setFailed(false);
-    const start = () => { if (!cancelled) el.play().catch(() => { el.muted = true; el.play().catch(() => {}); }); };
+    setLoading(true);
+    // 자동 재생이 막힌 기기(아이폰 저전력 모드)는 기다려도 시작되지 않으니 '불러오는 중'을 내린다
+    const blocked = (e: unknown) => { if (!cancelled && (e as Error)?.name === 'NotAllowedError') setLoading(false); };
+    const start = () => { if (!cancelled) el.play().catch(() => { el.muted = true; el.play().catch(blocked); }); };
     const src = api.hlsUrl(video.id);
     const native = () => {
       el.src = src;
@@ -96,7 +105,7 @@ function LoopVideo({ video, muted, controls }: { video: WorldcupVideo; muted: bo
     void loadHls().then(Hls => {
       if (cancelled) return;
       if (!Hls.isSupported()) { native(); return; }
-      hls = new Hls({ enableWorker: true, lowLatencyMode: false, maxBufferLength: 8 });
+      hls = new Hls({ enableWorker: true, lowLatencyMode: false, maxBufferLength: 4 });
       hls.loadSource(src);
       hls.attachMedia(el);
       hls.on(Hls.Events.MANIFEST_PARSED, start);
@@ -123,7 +132,9 @@ function LoopVideo({ video, muted, controls }: { video: WorldcupVideo; muted: bo
   return (
     <>
       <video ref={ref} className={styles.video} poster={api.thumbUrl(video.id, video.filename, 640)}
-        muted={muted} loop playsInline controls={controls} />
+        muted={muted} loop playsInline controls={controls}
+        onPlaying={() => setLoading(false)} onWaiting={() => setLoading(true)} />
+      {loading && !failed && <span className={styles.loading}>영상 불러오는 중…</span>}
       {failed && (
         <button type="button" className={styles.retry} onClick={e => { e.stopPropagation(); setAttempt(n => n + 1); }}>
           영상이 안 나와요 · 다시 시도
@@ -149,14 +160,28 @@ export default function WorldcupModal({ userId, initialData, onUpdate, onClose }
   const [watching, setWatching] = useState<WorldcupVideo | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const savingRef = useRef(false);
+  const readyAt = useRef(0);
 
   useBackClose(true, onClose, 'worldcup');
   useBackClose(watching !== null, () => setWatching(null), 'worldcup-video');
   useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (watching) setWatching(null); else onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [watching, onClose]);
 
   const byId = new Map(candidates.map(c => [c.id, c]));
   const state = play(game);
   const result = state.result;
+
+  // 새 대결(또는 저장 확인 화면)이 뜨면 잠깐 누름을 받지 않는다
+  const screenKey = result ? 'result' : state.pair?.join();
+  useEffect(() => { readyAt.current = Date.now() + (screenKey === 'result' ? CONFIRM_SETTLE_MS : SETTLE_MS); }, [screenKey, started]);
+  const settled = () => Date.now() >= readyAt.current;
 
   // 고른 것은 바로 이 기기에 적어 둔다 — 중간에 닫아도 이어서 한다
   useEffect(() => {
@@ -175,7 +200,8 @@ export default function WorldcupModal({ userId, initialData, onUpdate, onClose }
       setData(d => ({ ...next, candidates: d.candidates }));
       onUpdate(next);
     } catch (e) {
-      setSaveError(e instanceof ApiError ? e.message : '인터넷이 잠깐 끊겼어요.');
+      setSaveError(!(e instanceof ApiError) ? '인터넷이 잠깐 끊겼어요.'
+        : e.status >= 400 && e.status < 500 ? e.message : '잠시 문제가 생겼어요. 조금 뒤에 다시 눌러 주세요.');
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -183,21 +209,20 @@ export default function WorldcupModal({ userId, initialData, onUpdate, onClose }
   }, [onUpdate, storeKey]);
 
   const pick = (side: 0 | 1) => {
-    if (chosen !== null || !state.pair) return;
+    if (chosen !== null || !state.pair || !settled()) return;
     setChosen(side);
+    // 결승을 골라도 바로 저장하지 않는다 — 확인 화면에서 '이대로 저장하기'를 눌러야 저장된다
     timer.current = setTimeout(() => {
-      const next: Game = { ...game, picks: [...game.picks, side] };
-      setGame(next);
+      setGame({ ...game, picks: [...game.picks, side] });
       setChosen(null);
       setSoundOn(null);
-      const r = play(next).result;
-      if (r) void submit(r);
     }, 420);
   };
 
   const undo = () => {
     if (chosen !== null) return;
     setSoundOn(null);
+    setSaveError('');
     setGame(g => ({ ...g, picks: g.picks.slice(0, -1) }));
   };
 
@@ -229,18 +254,21 @@ export default function WorldcupModal({ userId, initialData, onUpdate, onClose }
   if (data.done) {
     const items: WorldcupRankItem[] = data.ranking?.items ?? [];
     const people: WorldcupPerson[] | undefined = data.ranking?.people;
+    const mine = data.ranking?.mine;
+    const count = data.ranking?.count;
     body = (
       <div className={styles.scroll}>
-        {result && (
+        {mine && (
           <section className={styles.mine}>
             <h3>내가 뽑은 영상</h3>
             <div className={styles.podium}>
-              {card(byId.get(result.first), '1등', 'f')}
-              {card(byId.get(result.second), '2등', 's')}
-              {result.thirds.map(id => card(byId.get(id), '공동 3등', id))}
+              {card(mine.first, '1등', 'f')}
+              {card(mine.second, '2등', 's')}
+              {mine.thirds.map((t, k) => card(t, '공동 3등', k))}
             </div>
           </section>
         )}
+        {count !== undefined && <p className={styles.count}>가족 {count}명이 뽑은 순위예요</p>}
         {people && (
           <div className={styles.tabs} role="tablist">
             <button type="button" role="tab" aria-selected={tab === 'rank'} onClick={() => setTab('rank')}>전체 순위</button>
@@ -279,24 +307,49 @@ export default function WorldcupModal({ userId, initialData, onUpdate, onClose }
       </div>
     );
   } else if (result) {
+    // 결승까지 고른 뒤의 확인 화면(우승 장면). 저장하지 못한 채 닫았다 다시 열어도 여기로 온다
+    const winner = byId.get(result.first);
+    const failed = !!saveError && !saving;
     body = (
-      <div className={styles.center}>
-        <h3>{saving || !saveError ? '결과를 저장하고 있어요' : '아직 저장하지 못했어요'}</h3>
-        {saveError && <p>{saveError}</p>}
-        {!saving && <button type="button" className={styles.primary} onClick={() => void submit(result)}>다시 저장하기</button>}
+      <div className={styles.confirm}>
+        <div className={styles.confirmHead}>
+          <div className={styles.trophy} aria-hidden="true">🏆</div>
+          <h3>{failed ? '아직 저장하지 못했어요' : '내가 뽑은 1등이에요!'}</h3>
+        </div>
+        <div className={styles.winner}>
+          {winner && <LoopVideo video={winner} muted />}
+          {winner && <span className={styles.date}>{dayLabel(winner.createdAt)}</span>}
+        </div>
+        <div className={styles.confirmActions}>
+          <p>{failed ? saveError : <>이대로 저장할까요?<br />저장한 뒤에는 <b>바꿀 수 없어요.</b></>}</p>
+          <button type="button" className={styles.primary} disabled={saving} onClick={() => { if (settled()) void submit(result); }}>
+            {saving ? '저장하고 있어요…' : failed ? '다시 저장하기' : '이대로 저장하기'}
+          </button>
+          <button type="button" className={styles.secondary} disabled={saving} onClick={() => { if (settled()) { setStarted(true); undo(); } }}>방금 고른 것 되돌리기</button>
+        </div>
       </div>
     );
   } else if (!started || !state.pair) {
     body = (
-      <div className={styles.center}>
-        <div className={styles.trophy} aria-hidden="true">🏆</div>
-        <h3>올해 최고의 설이 영상은?</h3>
-        <p>영상 두 개 중 더 좋은 쪽을 눌러 주세요.<br />64개 중에서 1등을 뽑아요. <b>한 사람 한 번</b>이에요.</p>
-        <button type="button" className={styles.primary} onClick={() => setStarted(true)}>
+      <>
+        <div className={styles.center}>
+          <div className={styles.trophy} aria-hidden="true">🏆</div>
+          <h3>올해 최고의 설이 영상은?</h3>
+          <p>영상 두 개 중 더 좋은 쪽을 눌러 주세요.<br />64개 중에서 1등을 뽑아요. <b>한 사람 한 번</b>이에요.</p>
+          <ul className={styles.guide}>
+            {game.picks.length > 0
+              ? <li>이제 <b>{candidates.length - 1 - game.picks.length}번</b>만 더 고르면 돼요.</li>
+              : <li>모두 <b>{candidates.length - 1}번</b> 골라요. <b>10분</b>쯤 걸려요.</li>}
+            <li>중간에 닫아도 <b>이어서</b> 할 수 있어요.</li>
+            <li>영상이 많아요. <b>와이파이</b>에서 하시면 좋아요.</li>
+          </ul>
+        </div>
+        {/* 안내가 길어져도 버튼은 늘 보이게 스크롤 칸 밖에 둔다 */}
+        <button type="button" className={styles.primary} autoFocus onClick={() => setStarted(true)}>
           {game.picks.length > 0 ? `이어서 하기 (${roundName(state.size)})` : '시작하기'}
         </button>
         <button type="button" className={styles.secondary} onClick={onClose}>나중에 할게요</button>
-      </div>
+      </>
     );
   } else {
     body = (
@@ -313,7 +366,13 @@ export default function WorldcupModal({ userId, initialData, onUpdate, onClose }
                   <span className={styles.date}>{dayLabel(v.createdAt)}</span>
                   <span className={styles.pickLabel}>이게 더 좋아요</span>
                 </button>
-                <button type="button" className={styles.sound} onClick={() => setSoundOn(s => (s === id ? null : id))} aria-pressed={soundOn === id}>
+                <button type="button" className={styles.sound} aria-pressed={soundOn === id}
+                  onClick={e => {
+                    // 누른 그 손짓 안에서 재생까지 건다 — 자동 재생이 막힌 기기에서는 이 버튼이 재생 버튼 노릇을 한다
+                    const el = e.currentTarget.parentElement?.querySelector('video');
+                    if (el) { el.muted = soundOn === id; el.play().catch(() => {}); }
+                    setSoundOn(s => (s === id ? null : id));
+                  }}>
                   {soundOn === id ? '소리 끄기' : '소리 듣기'}
                 </button>
               </div>
@@ -332,7 +391,7 @@ export default function WorldcupModal({ userId, initialData, onUpdate, onClose }
         <header className={styles.header}>
           <div>
             <h2>{data.done ? '짱짱월드컵 순위' : '짱짱월드컵'}</h2>
-            {!data.done && started && state.pair && <p>{roundName(state.size)}{state.size > 2 && ` · ${state.match} / ${state.matches}`}</p>}
+            {!data.done && started && state.pair && <p key={state.size} className={styles.round}>{roundName(state.size)}{state.size > 2 && ` · ${state.match} / ${state.matches}`}</p>}
           </div>
           {closeButton}
         </header>

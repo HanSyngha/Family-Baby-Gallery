@@ -27,7 +27,8 @@ function readPool(): number[] {
 
 interface VoteRow { userId: number; name: string; first: number; second: number; third1: number; third2: number; createdAt: string }
 
-function ranking(isAdmin: boolean) {
+/** 순위. 본인 표(mine)와 참여 인원 수(count)는 모두에게, 점수·누가 무엇을 뽑았는지는 관리자에게만 준다. */
+function ranking(isAdmin: boolean, userId: number) {
   const votes = db.prepare(`
     SELECT v.userId, u.name, v.first, v.second, v.third1, v.third2, v.createdAt
     FROM worldcup_votes v JOIN users u ON u.id = v.userId ORDER BY v.createdAt, v.userId
@@ -56,13 +57,13 @@ function ranking(isAdmin: boolean) {
     const base = { rank, id: r.id, filename: r.filename, createdAt: r.createdAt };
     return isAdmin ? { ...base, points: r.points, voters: r.voters.sort((a, b) => a.place - b.place) } : base;
   });
-  if (!isAdmin) return { items };
   const known = new Map(rows.map(r => [r.id, { id: r.id, filename: r.filename, createdAt: r.createdAt }]));
   const pick = (id: number) => known.get(id) ?? null;
-  return {
-    items,
-    people: votes.map(v => ({ name: v.name, at: v.createdAt, first: pick(v.first), second: pick(v.second), thirds: [pick(v.third1), pick(v.third2)] })),
-  };
+  const picks = (v: VoteRow) => ({ first: pick(v.first), second: pick(v.second), thirds: [pick(v.third1), pick(v.third2)] });
+  const own = votes.find(v => v.userId === userId);
+  const shared = { items, count: votes.length, mine: own ? picks(own) : null };
+  if (!isAdmin) return shared;
+  return { ...shared, people: votes.map(v => ({ name: v.name, at: v.createdAt, ...picks(v) })) };
 }
 
 export function registerWorldcupRoutes(app: FastifyInstance) {
@@ -75,7 +76,7 @@ export function registerWorldcupRoutes(app: FastifyInstance) {
     const done = !!db.prepare('SELECT 1 FROM worldcup_votes WHERE userId = ?').get(user.userId);
     const base = { active: true, autoPopup: today <= AUTO_POPUP_UNTIL, done };
     // 순위는 자기 월드컵을 마친 사람에게만(먼저 보면 선택이 따라간다)
-    if (done) return { ...base, ranking: ranking(notesAdminFamilyId(user) !== null) };
+    if (done) return { ...base, ranking: ranking(notesAdminFamilyId(user) !== null, user.userId) };
     const media = db.prepare(`SELECT id, filename, createdAt FROM media WHERE id IN (${pool.map(() => '?').join(',')})`).all(...pool);
     return { ...base, candidates: media };
   });
@@ -93,6 +94,6 @@ export function registerWorldcupRoutes(app: FastifyInstance) {
     const res = db.prepare('INSERT OR IGNORE INTO worldcup_votes (userId, first, second, third1, third2) VALUES (?, ?, ?, ?, ?)')
       .run(user.userId, ...ids);
     console.log(`[Worldcup] vote user=${user.userId} new=${res.changes}`);
-    return { active: true, autoPopup: true, done: true, ranking: ranking(notesAdminFamilyId(user) !== null) };
+    return { active: true, autoPopup: true, done: true, ranking: ranking(notesAdminFamilyId(user) !== null, user.userId) };
   });
 }

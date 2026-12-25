@@ -1039,7 +1039,8 @@ export default function Gallery({ user, onLogout }: Props) {
 
       {showWorldcup && worldcup?.active && (
         <Suspense fallback={null}>
-          <WorldcupModal userId={user.id} initialData={worldcup} onUpdate={setWorldcup} onClose={() => setShowWorldcup(false)} />
+          <WorldcupModal userId={user.id} initialData={worldcup} onUpdate={setWorldcup}
+            onClose={() => { setShowWorldcup(false); if (!worldcup.done) showToast('위쪽 🏆를 누르면 이어서 할 수 있어요', 'info'); }} />
         </Suspense>
       )}
     </div>

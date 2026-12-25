@@ -232,19 +232,22 @@ export interface WorldcupRankItem extends WorldcupVideo {
   points?: number;
   voters?: { name: string; place: 1 | 2 | 3 }[];
 }
-export interface WorldcupPerson {
-  name: string;
-  at: string;
+export interface WorldcupPicks {
   first: WorldcupVideo | null;
   second: WorldcupVideo | null;
   thirds: (WorldcupVideo | null)[];
+}
+export interface WorldcupPerson extends WorldcupPicks {
+  name: string;
+  at: string;
 }
 export interface WorldcupState {
   active: boolean;
   autoPopup?: boolean;
   done?: boolean;
   candidates?: WorldcupVideo[];
-  ranking?: { items: WorldcupRankItem[]; people?: WorldcupPerson[] };
+  /** count = 참여한 사람 수, mine = 내가 뽑은 것 */
+  ranking?: { items: WorldcupRankItem[]; count?: number; mine?: WorldcupPicks | null; people?: WorldcupPerson[] };
 }
 
 export const api = {
