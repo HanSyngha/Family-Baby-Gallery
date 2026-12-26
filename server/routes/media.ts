@@ -155,6 +155,27 @@ function versionedPlaylist(playlistPath: string): string {
     .join('\n');
 }
 
+// 좋아요순·조회순은 상위 몇 장만 준다. 전에는 전체(수천 장)를 행마다 서브쿼리 8개와 함께 한 번에 돌려줘서
+// 응답이 수 MB였고, 만드는 동안(0.5초 안팎) 서버가 다른 요청을 받지 못했다.
+// ① 가벼운 쿼리로 순위(개수 내림차순, 같으면 id 내림차순 — 0건인 사진도 포함)의 id만 뽑고
+// ② 그 id들만 상세 쿼리(baseQuery)로 읽어 순위 순서대로 돌려준다. 순서는 전과 같고 앞 N장에서 끝난다.
+// - 좋아요순 1,000장: 좋아요 받은 사진이 수백 장이라, 더 작게 자르면 '좋아요 1개' 구간 중간에서 끊겨
+//   좋아요 받은 사진 일부가 이 정렬로 닿지 않는다. 1,000이면 지금 좋아요 받은 사진이 모두 들어간다.
+// - 조회순 200장: 거의 모든 사진에 조회가 있어 '많이 본 순 200장'이면 충분하다(family와 같은 수).
+const SORT_TOP = { likes: 1000, views: 200 } as const;
+function topSortedRows(table: 'likes' | 'views', baseQuery: string, userId: number): any[] {
+  const ids = (db.prepare(`
+    SELECT m.id FROM media m
+    JOIN users u ON u.id = m.uploaderId
+    LEFT JOIN (SELECT mediaId, COUNT(*) c FROM ${table} GROUP BY mediaId) x ON x.mediaId = m.id
+    ORDER BY COALESCE(x.c, 0) DESC, m.id DESC LIMIT ${SORT_TOP[table]}
+  `).all() as { id: number }[]).map(r => r.id);
+  if (!ids.length) return [];
+  const rows = db.prepare(baseQuery + ` WHERE m.id IN (${ids.map(() => '?').join(',')})`).all(userId, userId, ...ids) as any[];
+  const rank = new Map(ids.map((id, i) => [id, i]));
+  return rows.sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
+}
+
 export function registerMediaRoutes(app: FastifyInstance) {
   // 미디어 목록 (커서 기반 페이지네이션, sort 지원)
   app.get('/api/media', { preHandler: authenticate }, async (request) => {
@@ -181,9 +202,9 @@ export function registerMediaRoutes(app: FastifyInstance) {
 
     let rows: any[];
     if (sort === 'likes') {
-      rows = db.prepare(baseQuery + ' ORDER BY likeCount DESC, m.id DESC').all(userId, userId);
+      rows = topSortedRows('likes', baseQuery, userId);
     } else if (sort === 'views') {
-      rows = db.prepare(baseQuery + ' ORDER BY (SELECT COUNT(*) FROM views WHERE mediaId = m.id) DESC, m.id DESC').all(userId, userId);
+      rows = topSortedRows('views', baseQuery, userId);
     } else if (sort === 'favorites') {
       rows = db.prepare(baseQuery + ' WHERE EXISTS(SELECT 1 FROM favorites WHERE mediaId = m.id AND userId = ?) ORDER BY m.createdAt DESC').all(userId, userId, userId);
     } else if (after) {
