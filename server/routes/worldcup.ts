@@ -6,7 +6,7 @@ import { authenticate } from '../auth.js';
 import { notesAdminFamilyId } from '../notes-access.js';
 
 // 짱짱월드컵 (한시 기능, 2026-12-26~). 기간은 KST 기준, 그날까지 포함.
-const AUTO_POPUP_UNTIL = '2026-12-31';
+const AUTO_POPUP_UNTIL = '2026-12-26'; // 2026-12-27 승하 요청으로 자동 팝업 종료
 const VIEW_UNTIL = '2027-01-10';
 const POOL_SIZE = 64;
 // 고른 후보 id 목록(앞 64개 + 예비). 가족 영상 목록이라 저장소에 넣지 않는다
@@ -94,6 +94,6 @@ export function registerWorldcupRoutes(app: FastifyInstance) {
     const res = db.prepare('INSERT OR IGNORE INTO worldcup_votes (userId, first, second, third1, third2) VALUES (?, ?, ?, ?, ?)')
       .run(user.userId, ...ids);
     console.log(`[Worldcup] vote user=${user.userId} new=${res.changes}`);
-    return { active: true, autoPopup: true, done: true, ranking: ranking(notesAdminFamilyId(user) !== null, user.userId) };
+    return { active: true, autoPopup: todayKst() <= AUTO_POPUP_UNTIL, done: true, ranking: ranking(notesAdminFamilyId(user) !== null, user.userId) };
   });
 }
