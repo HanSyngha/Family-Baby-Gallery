@@ -88,6 +88,8 @@
 
 /* ── 5장 포개진 부채꼴 덱 + 선택 1장 3D 뒤집기 ── */
 .fanStage {
+  --fan-spread: 0.96;
+  --fan-rot-scale: 1;
   position: relative;
   width: 100%;
   height: 256px;
@@ -101,50 +103,79 @@
 
 .fanCardSlot {
   position: absolute;
-  width: 112px;
-  height: 168px;
+  width: 108px;
+  height: 162px;
   padding: 0;
   border: none;
   background: transparent;
   cursor: pointer;
   transform-origin: center 115%;
-  transform: translate(var(--fan-x, 0px), var(--fan-y, 0px)) rotate(var(--fan-rot, 0deg));
+  transform: translate(calc(var(--fan-x, 0px) * var(--fan-spread)), var(--fan-y, 0px)) rotate(calc(var(--fan-rot, 0deg) * var(--fan-rot-scale)));
   transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.4s ease;
   -webkit-tap-highlight-color: transparent;
 }
 
-@media (max-width: 340px) {
+@media (max-width: 440px) {
   .fanStage {
-    height: 230px;
+    --fan-spread: 0.6;
+    --fan-rot-scale: 0.78;
+    height: 224px;
   }
   .fanCardSlot {
-    width: 96px;
-    height: 144px;
-    transform: translate(calc(var(--fan-x, 0px) * 0.72), var(--fan-y, 0px)) rotate(var(--fan-rot, 0deg));
+    width: 90px;
+    height: 136px;
+  }
+}
+
+@media (max-width: 320px) {
+  .body {
+    padding: 14px 12px 18px;
+  }
+  .fanStage {
+    --fan-spread: 0.44;
+    --fan-rot-scale: 0.7;
+    height: 196px;
+  }
+  .fanCardSlot {
+    width: 74px;
+    height: 112px;
+  }
+  .cardBackIcon {
+    font-size: 20px;
+  }
+  .cardBackYear {
+    font-size: 11px;
+  }
+  .cardBackNum {
+    font-size: 10px;
+  }
+  .tabBtn {
+    font-size: 11.5px;
+    padding: 0 4px;
   }
 }
 
 .fanCardSlot:hover:not(:disabled) {
-  transform: translate(var(--fan-x, 0px), calc(var(--fan-y, 0px) - 18px)) rotate(var(--fan-rot, 0deg)) scale(1.06);
+  transform: translate(calc(var(--fan-x, 0px) * var(--fan-spread)), calc(var(--fan-y, 0px) - 18px)) rotate(calc(var(--fan-rot, 0deg) * var(--fan-rot-scale))) scale(1.06);
 }
 
 .fanCardSlot:active:not(:disabled) {
-  transform: translate(var(--fan-x, 0px), calc(var(--fan-y, 0px) - 8px)) rotate(var(--fan-rot, 0deg)) scale(1.01);
+  transform: translate(calc(var(--fan-x, 0px) * var(--fan-spread)), calc(var(--fan-y, 0px) - 8px)) rotate(calc(var(--fan-rot, 0deg) * var(--fan-rot-scale))) scale(1.01);
 }
 
 .fanOtherOut {
   opacity: 0;
   pointer-events: none;
-  transform: translate(calc(var(--fan-x, 0px) * 1.15), calc(var(--fan-y, 0px) + 46px)) rotate(var(--fan-rot, 0deg)) scale(0.76) !important;
+  transform: translate(calc(var(--fan-x, 0px) * var(--fan-spread) * 1.15), calc(var(--fan-y, 0px) + 46px)) rotate(calc(var(--fan-rot, 0deg) * var(--fan-rot-scale))) scale(0.76) !important;
 }
 
 .fanSelected {
-  transform: translate(0px, -6px) rotate(0deg) scale(1.38) !important;
+  transform: translate(0px, -6px) rotate(0deg) scale(1.42) !important;
 }
 
-@media (max-width: 340px) {
+@media (max-width: 320px) {
   .fanSelected {
-    transform: translate(0px, -4px) rotate(0deg) scale(1.32) !important;
+    transform: translate(0px, -4px) rotate(0deg) scale(1.52) !important;
   }
 }
 
