@@ -102,6 +102,59 @@
   position: relative;
 }
 
+.verseBtnWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.verseDot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #d97706;
+  border: 1.5px solid #ffffff;
+}
+
+.verseGuideBubble {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: -8px;
+  z-index: 300;
+  white-space: nowrap;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #3a2813;
+  color: #fff6e0;
+  font-size: 12.5px;
+  font-weight: 700;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
+  border: 1px solid #c9993c;
+  animation: guidePop 0.22s ease-out;
+  cursor: pointer;
+}
+
+.verseGuideBubble::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  right: 18px;
+  width: 10px;
+  height: 10px;
+  background: #3a2813;
+  border-left: 1px solid #c9993c;
+  border-top: 1px solid #c9993c;
+  transform: rotate(45deg);
+}
+
+@keyframes guidePop {
+  from { opacity: 0; transform: translateY(-4px) scale(0.95); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
 .avatar {
   width: 34px;
   height: 34px;

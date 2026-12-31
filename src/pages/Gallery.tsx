@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { takeGalleryReturn } from '../lib/galleryReturn';
 import { useState, useCallback, useEffect, useLayoutEffect, useRef, useMemo, lazy, Suspense } from 'react';
-import { api, type User, type MediaItem, type GalleryEvent, type WorldcupState } from '../api';
+import { api, type User, type MediaItem, type GalleryEvent, type WorldcupState, type NewYearVerseState } from '../api';
 import { loadHls } from '../lib/viewerPreload';
 import { useUploadQueue } from '../hooks/useUploadQueue';
 import { useProcessingStatus } from '../hooks/useProcessingStatus';
@@ -14,6 +14,7 @@ const MediaViewer = lazy(() => import('../components/MediaViewer'));
 const UploadModal = lazy(() => import('../components/UploadModal'));
 const Admin = lazy(() => import('./Admin'));
 const WorldcupModal = lazy(() => import('../components/WorldcupModal'));
+const NewYearVerseModal = lazy(() => import('../components/NewYearVerseModal'));
 import DateScrubber from '../components/DateScrubber';
 import styles from './Gallery.module.css';
 import { showToast } from '../components/ui/Toast';
@@ -62,6 +63,9 @@ export default function Gallery({ user, onLogout }: Props) {
   const [showAdmin, setShowAdmin] = useState(false);
   const [worldcup, setWorldcup] = useState<WorldcupState | null>(null);
   const [showWorldcup, setShowWorldcup] = useState(false);
+  const [verseState, setVerseState] = useState<NewYearVerseState | null>(null);
+  const [showVerse, setShowVerse] = useState(false);
+  const [showVerseGuide, setShowVerseGuide] = useState(false);
   const [sort, setSort] = useState<SortMode>('recent');
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
@@ -169,10 +173,50 @@ export default function Gallery({ user, onLogout }: Props) {
     return () => { alive = false; };
   }, []);
 
-  // 순위가 실시간이라 열 때마다 새로 받는다
-  const openWorldcup = useCallback(() => {
+  // 2027 송구영신 말씀뽑기: 안 뽑은 사람에게 로그인당 1회 자동 팝업
+  useEffect(() => {
+    let alive = true;
+    api.getNewYearVerse().then(d => {
+      if (!alive) return;
+      setVerseState(d);
+      if (!d.active || !d.autoPopup || d.done) return;
+      const seenKey = `newyear_verse_2027_seen:${user.id}`;
+      try {
+        if (sessionStorage.getItem(seenKey)) return;
+        sessionStorage.setItem(seenKey, '1');
+      } catch { /* ignore */ }
+      setShowVerse(true);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [user.id]);
+
+  const openVerse = useCallback(() => {
+    setShowVerseGuide(false);
+    try { localStorage.setItem(`newyearVerse2027Guide:${user.id}`, '1'); } catch { /* ignore */ }
+    api.getNewYearVerse().then(d => {
+      setVerseState(d);
+      setShowVerse(d.active);
+    }).catch(() => showToast('잠시 후 다시 눌러 주세요'));
+  }, [user.id]);
+
+  const closeVerse = useCallback((justDrew: boolean) => {
+    setShowVerse(false);
+    if (justDrew) {
+      const guideKey = `newyearVerse2027Guide:${user.id}`;
+      let seen = false;
+      try { seen = localStorage.getItem(guideKey) === '1'; } catch { /* ignore */ }
+      if (!seen) {
+        setShowVerseGuide(true);
+        try { localStorage.setItem(guideKey, '1'); } catch { /* ignore */ }
+      }
+    }
+  }, [user.id]);
+
+  // 순위가 실시간이라 열 때마다 새로 받는다 (헤더 아이콘은 2027 말씀뽑기로 교체, 코드는 보존)
+  const _openWorldcup = useCallback(() => {
     api.getWorldcup().then(d => { setWorldcup(d); setShowWorldcup(d.active); }).catch(() => showToast('잠시 후 다시 눌러 주세요'));
   }, []);
+  void _openWorldcup;
 
   const allMonths = useMemo(() => {
     const set = new Set<string>();
@@ -689,11 +733,29 @@ export default function Gallery({ user, onLogout }: Props) {
           </div>
         </div>
         <div className={styles.headerRight}>
-          {!selectMode && worldcup?.active && (
-            <button className={styles.selectBtn} onClick={openWorldcup} title="짱짱월드컵" aria-label="짱짱월드컵">
-              <span aria-hidden="true" style={{ fontSize: 18, lineHeight: 1 }}>🏆</span>
-            </button>
+          {!selectMode && verseState?.active && (
+            <div className={styles.verseBtnWrap}>
+              <button
+                className={styles.selectBtn}
+                onClick={openVerse}
+                title="2027 말씀뽑기"
+                aria-label="2027 송구영신 말씀뽑기"
+              >
+                <span aria-hidden="true" style={{ fontSize: 18, lineHeight: 1 }}>📖</span>
+                {!verseState.done && <span className={styles.verseDot} aria-hidden="true" />}
+              </button>
+              {showVerseGuide && (
+                <button
+                  type="button"
+                  className={styles.verseGuideBubble}
+                  onClick={() => setShowVerseGuide(false)}
+                >
+                  여기서 다시 볼 수 있어요!
+                </button>
+              )}
+            </div>
           )}
+          {/* 짱짱월드컵(🏆) 아이콘은 2027 송구영신 말씀뽑기(📖)로 교체 (데이터·코드는 보존) */}
           {/* '설이 키우기' 게임 버튼은 숨김(2026-12-19 승하: 제목 자리가 모자라 제목이 사라져서). /game 주소는 그대로 열린다. */}
           {!selectMode && (
             <button className={styles.selectBtn} onClick={() => navigate('/timeline')} title="타임라인" aria-label="타임라인 — 지나온 날 훑어보기">
@@ -1041,6 +1103,16 @@ export default function Gallery({ user, onLogout }: Props) {
         <Suspense fallback={null}>
           <WorldcupModal userId={user.id} initialData={worldcup} onUpdate={setWorldcup}
             onClose={() => { setShowWorldcup(false); if (!worldcup.done) showToast('위쪽 🏆를 누르면 이어서 할 수 있어요', 'info'); }} />
+        </Suspense>
+      )}
+
+      {showVerse && verseState?.active && (
+        <Suspense fallback={null}>
+          <NewYearVerseModal
+            initialData={verseState}
+            onUpdate={setVerseState}
+            onClose={closeVerse}
+          />
         </Suspense>
       )}
     </div>

@@ -276,3 +276,10 @@ db.exec(`CREATE TABLE IF NOT EXISTS worldcup_votes (
   third2    INTEGER NOT NULL,
   createdAt TEXT DEFAULT (datetime('now', '+9 hours'))
 )`);
+
+// ── 2027 송구영신 말씀뽑기 (한 사람 한 번, 중복 없는 카드 배정 — 카드·목록은 data/newyear-verse-pool.json) ──
+db.exec(`CREATE TABLE IF NOT EXISTS newyear_verse_draws (
+  userId   INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  cardId   INTEGER NOT NULL UNIQUE,
+  drawnAt  TEXT DEFAULT (datetime('now', '+9 hours'))
+)`);

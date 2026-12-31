@@ -250,6 +250,39 @@ export interface WorldcupState {
   ranking?: { items: WorldcupRankItem[]; count?: number; mine?: WorldcupPicks | null; people?: WorldcupPerson[] };
 }
 
+export interface NewYearVerseCard {
+  id: number;
+  ref: string;
+  text: string;
+  cardText: string;
+}
+
+export interface NewYearVerseDraw {
+  userId: number;
+  name: string;
+  profileImage: string | null;
+  drawnAt: string;
+  isMe: boolean;
+  card: NewYearVerseCard;
+}
+
+export interface NewYearVerseAdminCard extends NewYearVerseCard {
+  drawnBy: { userId: number; name: string; drawnAt: string } | null;
+}
+
+export interface NewYearVerseState {
+  active: boolean;
+  autoPopup?: boolean;
+  done?: boolean;
+  total?: number;
+  drawnCount?: number;
+  isAdmin?: boolean;
+  choices?: number[];
+  mine?: { userId: number; drawnAt: string; card: NewYearVerseCard } | null;
+  others?: NewYearVerseDraw[];
+  allCards?: NewYearVerseAdminCard[];
+}
+
 export const api = {
   getMe: () => request<User>('/auth/me', { skipAuthRedirect: true }),
   logout: () => request<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
@@ -613,6 +646,13 @@ export const api = {
   getWorldcup: () => request<WorldcupState>('/worldcup'),
   submitWorldcup: (r: { first: number; second: number; thirds: number[] }) =>
     request<WorldcupState>('/worldcup', { method: 'POST', body: JSON.stringify(r) }),
+
+  // 2027 송구영신 말씀뽑기
+  getNewYearVerse: () => request<NewYearVerseState>('/newyear-verse'),
+  drawNewYearVerse: (cardId?: number) =>
+    request<NewYearVerseState>('/newyear-verse/draw', { method: 'POST', body: JSON.stringify(cardId !== undefined ? { cardId } : {}) }),
+  newYearVerseImageUrl: (cardId: number, download = false) =>
+    `${BASE}/newyear-verse/image/${cardId}${download ? '?download=1' : ''}`,
 
   fileUrl: (id: number, v?: string) => `${BASE}/media/${id}/file?cv=${MEDIA_CV}${v ? `&v=${v}` : ''}`,
   hlsUrl: (id: number) => `${BASE}/media/${id}/hls/playlist.m3u8`,
