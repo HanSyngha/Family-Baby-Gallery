@@ -255,6 +255,7 @@ export interface NewYearVerseCard {
   ref: string;
   text: string;
   cardText: string;
+  v?: string;
 }
 
 export interface NewYearVerseDraw {
@@ -651,8 +652,13 @@ export const api = {
   getNewYearVerse: () => request<NewYearVerseState>('/newyear-verse'),
   drawNewYearVerse: (cardId?: number) =>
     request<NewYearVerseState>('/newyear-verse/draw', { method: 'POST', body: JSON.stringify(cardId !== undefined ? { cardId } : {}) }),
-  newYearVerseImageUrl: (cardId: number, download = false) =>
-    `${BASE}/newyear-verse/image/${cardId}${download ? '?download=1' : ''}`,
+  newYearVerseImageUrl: (cardId: number, download = false, v?: string) => {
+    const qs = new URLSearchParams();
+    if (download) qs.set('download', '1');
+    if (v) qs.set('v', v);
+    const s = qs.toString();
+    return `${BASE}/newyear-verse/image/${cardId}${s ? `?${s}` : ''}`;
+  },
 
   fileUrl: (id: number, v?: string) => `${BASE}/media/${id}/file?cv=${MEDIA_CV}${v ? `&v=${v}` : ''}`,
   hlsUrl: (id: number) => `${BASE}/media/${id}/hls/playlist.m3u8`,

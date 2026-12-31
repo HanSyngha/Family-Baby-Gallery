@@ -137,7 +137,7 @@ export default function NewYearVerseModal({ initialData, onUpdate, onClose }: Pr
                 )}
                 <div className={styles.photoFrame}>
                   <img
-                    src={api.newYearVerseImageUrl(data.mine.card.id)}
+                    src={api.newYearVerseImageUrl(data.mine.card.id, false, data.mine.card.v)}
                     alt={`${data.mine.card.ref} 말씀 카드`}
                     className={styles.cardImage}
                   />
@@ -148,7 +148,7 @@ export default function NewYearVerseModal({ initialData, onUpdate, onClose }: Pr
                 </div>
                 <div className={styles.actions}>
                   <a
-                    href={api.newYearVerseImageUrl(data.mine.card.id, true)}
+                    href={api.newYearVerseImageUrl(data.mine.card.id, true, data.mine.card.v)}
                     download={`2027-newyear-verse-${data.mine.card.id}.jpg`}
                     className={styles.saveBtn}
                   >
@@ -180,7 +180,7 @@ export default function NewYearVerseModal({ initialData, onUpdate, onClose }: Pr
                       >
                         <div className={styles.gridThumbWrap}>
                           <img
-                            src={api.newYearVerseImageUrl(o.card.id)}
+                            src={api.newYearVerseImageUrl(o.card.id, false, o.card.v)}
                             alt={`${o.name}님의 ${o.card.ref} 말씀`}
                             className={styles.gridThumb}
                             loading="lazy"
@@ -219,7 +219,7 @@ export default function NewYearVerseModal({ initialData, onUpdate, onClose }: Pr
                     >
                       <div className={styles.gridThumbWrap}>
                         <img
-                          src={api.newYearVerseImageUrl(c.id)}
+                          src={api.newYearVerseImageUrl(c.id, false, c.v)}
                           alt={`${c.ref} 말씀 카드`}
                           className={styles.gridThumb}
                           loading="lazy"
@@ -253,7 +253,7 @@ export default function NewYearVerseModal({ initialData, onUpdate, onClose }: Pr
             </div>
             <div className={styles.photoFrame}>
               <img
-                src={api.newYearVerseImageUrl(previewCard.card.id)}
+                src={api.newYearVerseImageUrl(previewCard.card.id, false, previewCard.card.v)}
                 alt={`${previewCard.card.ref} 말씀 카드`}
                 className={styles.cardImage}
               />
@@ -263,7 +263,7 @@ export default function NewYearVerseModal({ initialData, onUpdate, onClose }: Pr
               <p className={styles.verseRef}>- {previewCard.card.ref} (개역개정) -</p>
             </div>
             <a
-              href={api.newYearVerseImageUrl(previewCard.card.id, true)}
+              href={api.newYearVerseImageUrl(previewCard.card.id, true, previewCard.card.v)}
               download={`2027-newyear-verse-${previewCard.card.id}.jpg`}
               className={styles.saveBtn}
             >

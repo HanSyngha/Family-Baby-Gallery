@@ -60,6 +60,7 @@ function safeCard(c: PoolCard) {
     ref: c.ref,
     text: c.text,
     cardText: c.cardText || c.text,
+    v: c.image,
   };
 }
 
@@ -207,7 +208,7 @@ export function registerNewYearVerseRoutes(app: FastifyInstance) {
     const ext = path.extname(filePath).toLowerCase();
     const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
     reply.header('Content-Type', mime);
-    reply.header('Cache-Control', 'private, max-age=86400');
+    reply.header('Cache-Control', 'private, no-cache');
     if (download === '1') {
       reply.header('Content-Disposition', `attachment; filename="2027-newyear-verse-${cardId}${ext}"`);
     }
