@@ -12,6 +12,13 @@ interface Props {
 
 type Tab = 'mine' | 'others' | 'all';
 
+const isIOS = typeof navigator !== 'undefined' && (
+  /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+);
+const isMobile = isIOS || (typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent));
+const isInAppBrowser = typeof navigator !== 'undefined' && /KAKAOTALK|NAVER|Instagram|FBAN|FBAV|Line/i.test(navigator.userAgent);
+
 const FAN_SLOTS = [
   { x: -104, y: 18, rot: -16 },
   { x: -52, y: 5, rot: -8 },
@@ -28,7 +35,82 @@ export default function NewYearVerseModal({ initialData, onUpdate, onClose }: Pr
   const [justDrew, setJustDrew] = useState(false);
   const [tab, setTab] = useState<Tab>('mine');
   const [previewCard, setPreviewCard] = useState<{ card: NewYearVerseCard; ownerLabel: string } | null>(null);
+  const [savingId, setSavingId] = useState<number | null>(null);
   const timerRef = useRef<number | null>(null);
+  const fileCacheRef = useRef<Map<string, File>>(new Map());
+
+  const loadCardFile = async (card: NewYearVerseCard): Promise<File | null> => {
+    const key = `${card.id}:${card.v || ''}`;
+    const cached = fileCacheRef.current.get(key);
+    if (cached) return cached;
+    try {
+      const res = await fetch(api.newYearVerseImageUrl(card.id, false, card.v), { credentials: 'include' });
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      const mime = blob.type || 'image/jpeg';
+      const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : 'jpg';
+      const file = new File([blob], `2027-newyear-verse-${card.id}.${ext}`, { type: mime });
+      fileCacheRef.current.set(key, file);
+      return file;
+    } catch {
+      return null;
+    }
+  };
+
+  useEffect(() => {
+    const card = previewCard?.card ?? data.mine?.card;
+    if (card) void loadCardFile(card);
+  }, [previewCard?.card?.id, previewCard?.card?.v, data.mine?.card?.id, data.mine?.card?.v]);
+
+  const handleSaveCard = async (card: NewYearVerseCard) => {
+    if (savingId !== null) return;
+    const key = `${card.id}:${card.v || ''}`;
+    let file = fileCacheRef.current.get(key) ?? null;
+    if (!file) {
+      setSavingId(card.id);
+      file = await loadCardFile(card);
+      setSavingId(null);
+    }
+
+    const canNativeShareFile = !!file && typeof navigator.share === 'function' && (
+      typeof navigator.canShare !== 'function' || navigator.canShare({ files: [file] })
+    );
+
+    if ((isIOS || isInAppBrowser) && canNativeShareFile && file) {
+      try {
+        await navigator.share({ files: [file], title: '2027 새해 말씀 카드' });
+        return;
+      } catch (e: any) {
+        if (e?.name === 'AbortError') return;
+      }
+    }
+
+    if (isIOS) {
+      showToast("위 사진을 꾹 눌러 '사진에 저장'을 눌러주세요");
+      return;
+    }
+
+    if (file && !isInAppBrowser) {
+      const objUrl = URL.createObjectURL(file);
+      const a = document.createElement('a');
+      a.href = objUrl;
+      a.download = file.name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objUrl), 4000);
+      showToast('사진을 저장했어요! 갤러리(다운로드)에서 확인해 주세요');
+      return;
+    }
+
+    const a = document.createElement('a');
+    a.href = api.newYearVerseImageUrl(card.id, true, card.v);
+    a.setAttribute('download', `2027-newyear-verse-${card.id}.jpg`);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    showToast('저장이 안 되면 위 사진을 꾹 눌러 저장해 주세요');
+  };
 
   useEffect(() => {
     setData(initialData);
@@ -220,13 +302,21 @@ export default function NewYearVerseModal({ initialData, onUpdate, onClose }: Pr
                   <p className={styles.verseRef}>- {data.mine.card.ref} (개역개정) -</p>
                 </div>
                 <div className={styles.actions}>
-                  <a
-                    href={api.newYearVerseImageUrl(data.mine.card.id, true, data.mine.card.v)}
-                    download={`2027-newyear-verse-${data.mine.card.id}.jpg`}
+                  <button
+                    type="button"
                     className={styles.saveBtn}
+                    disabled={savingId === data.mine.card.id}
+                    onClick={() => void handleSaveCard(data.mine!.card)}
                   >
-                    말씀 카드 저장하기
-                  </a>
+                    {savingId === data.mine.card.id ? '저장 준비 중…' : isIOS ? '사진 앱에 저장하기' : '말씀 카드 저장하기'}
+                  </button>
+                  {isMobile && (
+                    <p className={styles.saveHint}>
+                      {isIOS
+                        ? "공유 창에서 '이미지 저장'을 누르거나 위 사진을 꾹 눌러 저장해요"
+                        : '사진 앱에 안 보이면 위 사진을 꾹 눌러 저장해 주세요'}
+                    </p>
+                  )}
                   <button
                     type="button"
                     className={styles.subBtn}
@@ -335,13 +425,21 @@ export default function NewYearVerseModal({ initialData, onUpdate, onClose }: Pr
               <p className={styles.verseText}>“{previewCard.card.text}”</p>
               <p className={styles.verseRef}>- {previewCard.card.ref} (개역개정) -</p>
             </div>
-            <a
-              href={api.newYearVerseImageUrl(previewCard.card.id, true, previewCard.card.v)}
-              download={`2027-newyear-verse-${previewCard.card.id}.jpg`}
+            <button
+              type="button"
               className={styles.saveBtn}
+              disabled={savingId === previewCard.card.id}
+              onClick={() => void handleSaveCard(previewCard.card)}
             >
-              말씀 카드 저장하기
-            </a>
+              {savingId === previewCard.card.id ? '저장 준비 중…' : isIOS ? '사진 앱에 저장하기' : '말씀 카드 저장하기'}
+            </button>
+            {isMobile && (
+              <p className={styles.saveHint}>
+                {isIOS
+                  ? "공유 창에서 '이미지 저장'을 누르거나 위 사진을 꾹 눌러 저장해요"
+                  : '사진 앱에 안 보이면 위 사진을 꾹 눌러 저장해 주세요'}
+              </p>
+            )}
           </div>
         </div>
       )}
