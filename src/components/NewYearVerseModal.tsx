@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { api, type NewYearVerseCard, type NewYearVerseState } from '../api';
 import { useBackClose } from '../hooks/useBackClose';
 import { showToast } from './ui/Toast';
@@ -12,16 +12,36 @@ interface Props {
 
 type Tab = 'mine' | 'others' | 'all';
 
+const FAN_SLOTS = [
+  { x: -104, y: 18, rot: -16 },
+  { x: -52, y: 5, rot: -8 },
+  { x: 0, y: 0, rot: 0 },
+  { x: 52, y: 5, rot: 8 },
+  { x: 104, y: 18, rot: 16 },
+];
+
 export default function NewYearVerseModal({ initialData, onUpdate, onClose }: Props) {
   const [data, setData] = useState<NewYearVerseState>(initialData);
   const [drawingId, setDrawingId] = useState<number | null>(null);
+  const [flippedCard, setFlippedCard] = useState<NewYearVerseCard | null>(null);
+  const [showResult, setShowResult] = useState<boolean>(!!initialData.done);
   const [justDrew, setJustDrew] = useState(false);
   const [tab, setTab] = useState<Tab>('mine');
   const [previewCard, setPreviewCard] = useState<{ card: NewYearVerseCard; ownerLabel: string } | null>(null);
+  const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setData(initialData);
-  }, [initialData]);
+    if (initialData.done && drawingId === null && !flippedCard) {
+      setShowResult(true);
+    }
+  }, [initialData, drawingId, flippedCard]);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    };
+  }, []);
 
   useBackClose(!!previewCard, () => setPreviewCard(null), 'verse-preview');
   useBackClose(true, () => {
@@ -29,23 +49,46 @@ export default function NewYearVerseModal({ initialData, onUpdate, onClose }: Pr
   }, 'verse-modal');
 
   const handleDraw = async (cardId: number) => {
-    if (drawingId !== null || data.done) return;
+    if (drawingId !== null || data.done || flippedCard) return;
     setDrawingId(cardId);
     try {
       const next = await api.drawNewYearVerse(cardId);
-      setData(next);
-      onUpdate(next);
-      setJustDrew(true);
-      setTab('mine');
+      const mineCard = next.mine?.card;
+      if (mineCard) {
+        const imgUrl = api.newYearVerseImageUrl(mineCard.id, false, mineCard.v);
+        await new Promise<void>((resolve) => {
+          const im = new Image();
+          im.onload = () => resolve();
+          im.onerror = () => resolve();
+          im.src = imgUrl;
+          window.setTimeout(resolve, 1200);
+        });
+        setFlippedCard(mineCard);
+        setJustDrew(true);
+        setData(next);
+        onUpdate(next);
+        timerRef.current = window.setTimeout(() => {
+          setShowResult(true);
+          setTab('mine');
+          setDrawingId(null);
+        }, 1250);
+      } else {
+        setData(next);
+        onUpdate(next);
+        setJustDrew(true);
+        setShowResult(true);
+        setDrawingId(null);
+      }
     } catch (e: any) {
       showToast(e?.message || '잠시 후 다시 시도해 주세요');
-    } finally {
       setDrawingId(null);
     }
   };
 
   const others = data.others ?? [];
   const allCards = data.allCards;
+  const choices = data.choices ?? [];
+  const inReveal = drawingId !== null || flippedCard !== null;
 
   return (
     <div className={styles.overlay} role="dialog" aria-modal="true" aria-label="2027 송구영신 말씀뽑기" onClick={() => onClose(justDrew)}>
@@ -54,7 +97,7 @@ export default function NewYearVerseModal({ initialData, onUpdate, onClose }: Pr
           <div className={styles.titleWrap}>
             <span className={styles.eyebrow}>✨ 2027 송구영신 ✨</span>
             <h2 className={styles.title}>
-              {data.done ? '설이가 전하는 새해 말씀' : '새해 말씀 뽑기'}
+              {showResult ? '설이가 전하는 새해 말씀' : '새해 말씀 뽑기'}
             </h2>
           </div>
           <button type="button" className={styles.closeBtn} onClick={() => onClose(justDrew)} aria-label="닫기">
@@ -64,34 +107,64 @@ export default function NewYearVerseModal({ initialData, onUpdate, onClose }: Pr
           </button>
         </div>
 
-        {!data.done ? (
+        {!showResult ? (
           <div className={styles.body}>
             <p className={styles.intro}>
-              설이가 정성껏 준비한 2027년 말씀 카드예요.<br />
-              아래 <strong>{(data.choices ?? []).length}장 중 1장</strong>을 골라주세요. (중복 없음 · 1인 1회)
+              {flippedCard ? (
+                <><strong>2027년 새해 말씀</strong>이 열렸어요! ✨</>
+              ) : (
+                <>
+                  설이가 정성껏 준비한 2027년 말씀 카드예요.<br />
+                  포개진 <strong>{choices.length}장 중 1장</strong>을 골라주세요. (중복 없음 · 1인 1회)
+                </>
+              )}
             </p>
-            <div className={styles.deckGrid}>
-              {(data.choices ?? []).map((id, idx) => {
-                const isPicking = drawingId === id;
-                const disabled = drawingId !== null;
+
+            <div className={styles.fanStage}>
+              {choices.map((id, idx) => {
+                const slot = FAN_SLOTS[idx] ?? { x: 0, y: 0, rot: 0 };
+                const isSelected = drawingId === id;
+                const isOther = inReveal && !isSelected;
+                const isFlipped = isSelected && !!flippedCard;
+                const z = isSelected ? 50 : idx + 1;
                 return (
                   <button
                     key={id}
                     type="button"
-                    disabled={disabled}
-                    className={`${styles.cardBack} ${isPicking ? styles.cardPicking : ''}`}
+                    disabled={inReveal}
+                    className={`${styles.fanCardSlot} ${isSelected ? styles.fanSelected : ''} ${isOther ? styles.fanOtherOut : ''}`}
+                    style={{
+                      '--fan-x': `${slot.x}px`,
+                      '--fan-y': `${slot.y}px`,
+                      '--fan-rot': `${slot.rot}deg`,
+                      zIndex: z,
+                    } as React.CSSProperties}
                     onClick={() => void handleDraw(id)}
                     aria-label={`${idx + 1}번째 말씀 카드 뽑기`}
                   >
-                    <span className={styles.cardBackInner}>
-                      <span className={styles.cardBackIcon} aria-hidden="true">📖</span>
-                      <span className={styles.cardBackYear}>2027</span>
-                      <span className={styles.cardBackNum}>{isPicking ? '뽑는 중…' : `${idx + 1}번 카드`}</span>
-                    </span>
+                    <div className={`${styles.flipCardInner} ${isFlipped ? styles.flipCardFlipped : ''}`}>
+                      <div className={styles.flipFaceBack}>
+                        <div className={styles.cardBackInner}>
+                          <span className={styles.cardBackIcon} aria-hidden="true">📖</span>
+                          <span className={styles.cardBackYear}>2027</span>
+                          <span className={styles.cardBackNum}>{isSelected && !isFlipped ? '뽑는 중…' : `${idx + 1}`}</span>
+                        </div>
+                      </div>
+                      <div className={styles.flipFaceFront}>
+                        {isFlipped && flippedCard && (
+                          <img
+                            src={api.newYearVerseImageUrl(flippedCard.id, false, flippedCard.v)}
+                            alt={`${flippedCard.ref} 말씀 카드`}
+                            className={styles.flipRevealImg}
+                          />
+                        )}
+                      </div>
+                    </div>
                   </button>
                 );
               })}
             </div>
+
             <div className={styles.drawMeta}>
               지금까지 {data.drawnCount ?? 0}명이 뽑았어요 · 남은 카드 {Math.max(0, (data.total ?? 0) - (data.drawnCount ?? 0))}장
             </div>
