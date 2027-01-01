@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import fs from 'fs';
 import path from 'path';
 import db from '../db.js';
-import { authenticate } from '../auth.js';
+import { authenticate, requireApproved } from '../auth.js';
 import { notesAdminFamilyId } from '../notes-access.js';
 
 const POOL_FILE = path.resolve('data/newyear-verse-pool.json');
@@ -140,12 +140,12 @@ function buildState(user: { userId: number; role?: string }) {
 }
 
 export function registerNewYearVerseRoutes(app: FastifyInstance) {
-  app.get('/api/newyear-verse', { preHandler: authenticate }, async (request) => {
+  app.get('/api/newyear-verse', { preHandler: [authenticate, requireApproved] }, async (request) => {
     const user = (request as any).user as { userId: number; role?: string };
     return buildState(user);
   });
 
-  app.post('/api/newyear-verse/draw', { preHandler: authenticate }, async (request, reply) => {
+  app.post('/api/newyear-verse/draw', { preHandler: [authenticate, requireApproved] }, async (request, reply) => {
     const user = (request as any).user as { userId: number; role?: string };
     const pool = readPool();
     if (pool.length === 0) return reply.code(404).send({ error: '말씀 카드가 아직 준비되지 않았어요.' });
@@ -183,7 +183,7 @@ export function registerNewYearVerseRoutes(app: FastifyInstance) {
     return buildState(user);
   });
 
-  app.get('/api/newyear-verse/image/:cardId', { preHandler: authenticate }, async (request, reply) => {
+  app.get('/api/newyear-verse/image/:cardId', { preHandler: [authenticate, requireApproved] }, async (request, reply) => {
     const user = (request as any).user as { userId: number; role?: string };
     const { cardId: rawId } = request.params as { cardId: string };
     const { download } = (request.query || {}) as { download?: string };

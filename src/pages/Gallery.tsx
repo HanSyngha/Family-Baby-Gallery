@@ -61,6 +61,7 @@ export default function Gallery({ user, onLogout }: Props) {
   const [showUpload, setShowUpload] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [showAdmin, setShowAdmin] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
   const [worldcup, setWorldcup] = useState<WorldcupState | null>(null);
   const [showWorldcup, setShowWorldcup] = useState(false);
   const [verseState, setVerseState] = useState<NewYearVerseState | null>(null);
@@ -702,7 +703,16 @@ export default function Gallery({ user, onLogout }: Props) {
     setShowUpload(false);
   }, []);
 
-  const closeAdmin = useCallback(() => setShowAdmin(false), []);
+  const closeAdmin = useCallback(() => {
+    setShowAdmin(false);
+    if (user.role === 'master') {
+      api.getPendingCount().then(r => setPendingCount(r.count)).catch(() => {});
+    }
+  }, [user.role]);
+  useEffect(() => {
+    if (user.role !== 'master') return;
+    api.getPendingCount().then(r => setPendingCount(r.count)).catch(() => {});
+  }, [user.role]);
   const closeMenu = useCallback(() => setShowMenu(false), []);
 
   const lightboxOpen = lightboxIndex !== null && !!((shuffledItems as any) ?? items)[lightboxIndex];
@@ -784,11 +794,12 @@ export default function Gallery({ user, onLogout }: Props) {
             </button>
           )}
           <div className={styles.menuWrap}>
-            <button className={styles.avatar} onClick={() => setShowMenu(!showMenu)}>
+            <button className={styles.avatar} onClick={() => setShowMenu(!showMenu)} aria-label={pendingCount > 0 ? `메뉴 (승인 대기 ${pendingCount}명)` : '메뉴'}>
               {user.profileImage
                 ? <img src={user.profileImage} alt="" />
                 : <span>{user.name[0]}</span>
               }
+              {pendingCount > 0 && <span className={styles.pendingDot} aria-hidden="true" />}
             </button>
             {showMenu && (
               <div className={styles.menu}>
@@ -805,7 +816,10 @@ export default function Gallery({ user, onLogout }: Props) {
                   <div className={styles.menuHint}>브라우저 설정에서 알림을 허용해주세요</div>
                 )}
                 {user.role === 'master' && (
-                  <button onClick={() => { setShowMenu(false); setShowAdmin(true); }}>사용자 관리</button>
+                  <button onClick={() => { setShowMenu(false); setShowAdmin(true); }} className={styles.menuItem}>
+                    <span>사용자 관리</span>
+                    {pendingCount > 0 && <span className={styles.pendingBadge}>{pendingCount}</span>}
+                  </button>
                 )}
                 <button onClick={() => { setShowMenu(false); onLogout(); }}>로그아웃</button>
               </div>
@@ -1094,7 +1108,7 @@ export default function Gallery({ user, onLogout }: Props) {
       {showAdmin && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 1200, background: 'var(--color-bg)', overflowY: 'auto' }}>
           <Suspense fallback={null}>
-            <Admin user={user} onBack={() => setShowAdmin(false)} />
+            <Admin user={user} onBack={closeAdmin} />
           </Suspense>
         </div>
       )}

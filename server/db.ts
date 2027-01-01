@@ -25,6 +25,11 @@ db.exec(`
     name TEXT NOT NULL,
     profileImage TEXT,
     role TEXT DEFAULT 'member',
+    status TEXT NOT NULL DEFAULT 'approved',
+    intro TEXT NOT NULL DEFAULT '',
+    requestedAt TEXT,
+    decidedAt TEXT,
+    decidedBy INTEGER,
     createdAt TEXT DEFAULT (datetime('now', '+9 hours')),
     UNIQUE(provider, providerId)
   );
@@ -120,6 +125,13 @@ try { db.exec('CREATE INDEX IF NOT EXISTS idx_media_hash ON media(hash)'); } cat
 
 // 마이그레이션: users에 banned 컬럼 추가
 try { db.exec('ALTER TABLE users ADD COLUMN banned INTEGER DEFAULT 0'); } catch {}
+
+// 마이그레이션: users에 승인제 컬럼 추가 (기존 가족 사용자는 모두 approved 유지)
+try { db.exec("ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'approved'"); } catch {}
+try { db.exec("ALTER TABLE users ADD COLUMN intro TEXT NOT NULL DEFAULT ''"); } catch {}
+try { db.exec('ALTER TABLE users ADD COLUMN requestedAt TEXT'); } catch {}
+try { db.exec('ALTER TABLE users ADD COLUMN decidedAt TEXT'); } catch {}
+try { db.exec('ALTER TABLE users ADD COLUMN decidedBy INTEGER'); } catch {}
 
 // 마이그레이션: 카카오 프사 http URL → https 승격 (HTTPS 사이트 mixed-content 차단 방지)
 try { db.exec("UPDATE users SET profileImage = 'https://' || substr(profileImage, 8) WHERE profileImage LIKE 'http://%'"); } catch {}

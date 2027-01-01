@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { authenticate } from '../auth.js';
+import { authenticate, requireApproved } from '../auth.js';
 import db from '../db.js';
 
 // 설이 생일. 게임 D+1 = 이 날짜. (relatives에는 family의 babies 테이블이 없어 상수로 둔다)
@@ -31,14 +31,14 @@ function slotOf(createdAt: string): 'dawn' | 'morning' | 'day' | 'evening' {
 
 export function registerGameRoutes(app: FastifyInstance) {
   // ── 세이브 ──────────────────────────────────────────────────────────────
-  app.get('/api/game/save', { preHandler: authenticate }, async (request) => {
+  app.get('/api/game/save', { preHandler: [authenticate, requireApproved] }, async (request) => {
     const { userId } = (request as any).user;
     const row = db.prepare('SELECT * FROM game_saves WHERE userId = ?').get(userId) as any;
     if (!row) return { save: null };
     return { save: { ...row, state: JSON.parse(row.state), finished: !!row.finished } };
   });
 
-  app.put('/api/game/save', { preHandler: authenticate }, async (request, reply) => {
+  app.put('/api/game/save', { preHandler: [authenticate, requireApproved] }, async (request, reply) => {
     const { userId } = (request as any).user;
     const b = request.body as {
       state?: unknown; day?: number; albumCount?: number;
@@ -69,7 +69,7 @@ export function registerGameRoutes(app: FastifyInstance) {
   });
 
   // 처음부터 다시 키우기
-  app.delete('/api/game/save', { preHandler: authenticate }, async (request) => {
+  app.delete('/api/game/save', { preHandler: [authenticate, requireApproved] }, async (request) => {
     const { userId } = (request as any).user;
     db.prepare('DELETE FROM game_saves WHERE userId = ?').run(userId);
     return { ok: true };
@@ -77,7 +77,7 @@ export function registerGameRoutes(app: FastifyInstance) {
 
   // ── 리더보드 ────────────────────────────────────────────────────────────
   // 한 사람이 독식하지 않도록 3개 축으로 나눠서 각각 상위 10명.
-  app.get('/api/game/leaderboard', { preHandler: authenticate }, async () => {
+  app.get('/api/game/leaderboard', { preHandler: [authenticate, requireApproved] }, async () => {
     const base = `
       SELECT u.id AS userId, u.name, u.profileImage,
              g.albumCount, g.score, g.bestStreak, g.grade, g.day, g.finished
@@ -94,7 +94,7 @@ export function registerGameRoutes(app: FastifyInstance) {
 
   // ── 그날의 미디어 ───────────────────────────────────────────────────────
   // 게임 D+N에 해당하는 실제 날짜의 사진/영상을 시간대별로 나눠서 준다.
-  app.get('/api/game/day/:day', { preHandler: authenticate }, async (request, reply) => {
+  app.get('/api/game/day/:day', { preHandler: [authenticate, requireApproved] }, async (request, reply) => {
     const day = parseInt((request.params as any).day, 10);
     if (!Number.isFinite(day) || day < 1 || day > TOTAL_DAYS) {
       return reply.code(400).send({ error: 'day out of range' });
@@ -123,7 +123,7 @@ export function registerGameRoutes(app: FastifyInstance) {
 
   // 게임 전체 타임라인 메타 — 어느 날에 사진/영상/이벤트가 있는지 한 번에.
   // 클라가 200일치를 매일 물어보지 않게 앞에서 한 방에 받아간다.
-  app.get('/api/game/timeline', { preHandler: authenticate }, async () => {
+  app.get('/api/game/timeline', { preHandler: [authenticate, requireApproved] }, async () => {
     const rows = db.prepare(`
       SELECT date(createdAt) AS d, COUNT(*) AS n, SUM(type = 'video') AS v
       FROM media GROUP BY date(createdAt)

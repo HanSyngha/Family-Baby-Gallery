@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { authenticate } from '../auth.js';
+import { authenticate, requireApproved } from '../auth.js';
 import {
   getNotesDb,
   nowKstTimestamp,
@@ -148,7 +148,7 @@ export function registerMediaNoteRoutes(app: FastifyInstance) {
   const gate = { preHandler: [authenticate, requireNotesAdmin] };
 
   // 사진 한 줄 읽기 전용 공개 (로그인한 친척도 볼 수 있음 — 글자만 반환, 작성자·시각·이력·키 제외)
-  app.get('/api/media/:id/caption', { preHandler: authenticate }, async (request, reply) => {
+  app.get('/api/media/:id/caption', { preHandler: [authenticate, requireApproved] }, async (request, reply) => {
     const rawId = (request.params as { id: string }).id;
     if (!/^[1-9]\d*$/.test(rawId)) return reply.code(404).send({ error: 'Not found' });
     const mediaId = Number(rawId);

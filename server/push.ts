@@ -34,11 +34,18 @@ export function registerPushRoutes(app: FastifyInstance) {
   });
 }
 
-// 특정 사용자를 제외한 전체에게 알림 전송
+// 특정 사용자를 제외한 승인된 전체에게 알림 전송
 export function sendPushToOthers(excludeUserId: number, title: string, body: string, url = '/', tag?: string) {
   if (!VAPID_PUBLIC || !VAPID_PRIVATE) return;
 
-  const subs = db.prepare('SELECT id, endpoint, keys FROM push_subscriptions WHERE userId != ?').all(excludeUserId) as any[];
+  const subs = db.prepare(`
+    SELECT p.id, p.endpoint, p.keys
+    FROM push_subscriptions p
+    JOIN users u ON u.id = p.userId
+    WHERE p.userId != ?
+      AND u.status = 'approved'
+      AND COALESCE(u.banned, 0) = 0
+  `).all(excludeUserId) as any[];
   const payload = JSON.stringify(tag ? { title, body, url, tag } : { title, body, url });
 
   for (const sub of subs) {
@@ -49,6 +56,31 @@ export function sendPushToOthers(excludeUserId: number, title: string, body: str
 
     webPush.sendNotification(pushSubscription, payload).catch(() => {
       // 만료된 구독 자동 정리
+      db.prepare('DELETE FROM push_subscriptions WHERE id = ?').run(sub.id);
+    });
+  }
+}
+
+// 관리자(master)에게만 알림 전송 (승인 요청 등)
+export function sendPushToMasters(title: string, body: string, url = '/', tag?: string) {
+  if (!VAPID_PUBLIC || !VAPID_PRIVATE) return;
+
+  const subs = db.prepare(`
+    SELECT p.id, p.endpoint, p.keys
+    FROM push_subscriptions p
+    JOIN users u ON u.id = p.userId
+    WHERE u.role = 'master'
+      AND COALESCE(u.banned, 0) = 0
+  `).all() as any[];
+  const payload = JSON.stringify(tag ? { title, body, url, tag } : { title, body, url });
+
+  for (const sub of subs) {
+    const pushSubscription = {
+      endpoint: sub.endpoint,
+      keys: JSON.parse(sub.keys),
+    };
+
+    webPush.sendNotification(pushSubscription, payload).catch(() => {
       db.prepare('DELETE FROM push_subscriptions WHERE id = ?').run(sub.id);
     });
   }

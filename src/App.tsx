@@ -5,6 +5,7 @@ import Gallery from './pages/Gallery';
 import { ToastHost } from './components/ui/Toast';
 
 const Login = lazy(() => import('./pages/Login'));
+const Pending = lazy(() => import('./pages/Pending'));
 
 // 게임은 갤러리만 쓰는 사람이 번들을 안 받게 분리한다.
 const Game = lazy(() => import('./pages/Game'));
@@ -20,7 +21,7 @@ try {
 } catch { /* sessionStorage 불가 환경 무시 */ }
 
 export default function App() {
-  const { user, loading, authError, retrying, retry, logout } = useAuth();
+  const { user, loading, authError, retrying, retry, refresh, logout } = useAuth();
 
   if (loading) {
     return (
@@ -75,6 +76,17 @@ export default function App() {
             </button>
           </div>
         </div>
+      </>
+    );
+  }
+
+  if (user && user.role !== 'master' && user.status && user.status !== 'approved') {
+    return (
+      <>
+        <ToastHost />
+        <Suspense fallback={null}>
+          <Pending user={user} onRefresh={refresh} onLogout={logout} />
+        </Suspense>
       </>
     );
   }

@@ -1,10 +1,10 @@
 import type { FastifyInstance } from 'fastify';
-import { authenticate } from '../auth.js';
+import { authenticate, requireApproved } from '../auth.js';
 import db from '../db.js';
 
 export function registerInteractionRoutes(app: FastifyInstance) {
   // 확인(view) 기록
-  app.post('/api/media/:id/view', { preHandler: authenticate }, async (request, reply) => {
+  app.post('/api/media/:id/view', { preHandler: [authenticate, requireApproved] }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const userId = (request as any).user.userId;
     // 다른 기기에서 이미 지운 사진이면 404 — 보는 쪽이 목록에서 뺀다(전에는 500이 났다).
@@ -14,7 +14,7 @@ export function registerInteractionRoutes(app: FastifyInstance) {
   });
 
   // 좋아요 토글
-  app.post('/api/media/:id/like', { preHandler: authenticate }, async (request) => {
+  app.post('/api/media/:id/like', { preHandler: [authenticate, requireApproved] }, async (request) => {
     const { id } = request.params as { id: string };
     const userId = (request as any).user.userId;
     const mediaId = parseInt(id);
@@ -29,7 +29,7 @@ export function registerInteractionRoutes(app: FastifyInstance) {
   });
 
   // 즐겨찾기 토글
-  app.post('/api/media/:id/favorite', { preHandler: authenticate }, async (request) => {
+  app.post('/api/media/:id/favorite', { preHandler: [authenticate, requireApproved] }, async (request) => {
     const { id } = request.params as { id: string };
     const userId = (request as any).user.userId;
     const mediaId = parseInt(id);
@@ -44,7 +44,7 @@ export function registerInteractionRoutes(app: FastifyInstance) {
   });
 
   // 공유 기록
-  app.post('/api/media/:id/share', { preHandler: authenticate }, async (request) => {
+  app.post('/api/media/:id/share', { preHandler: [authenticate, requireApproved] }, async (request) => {
     const { id } = request.params as { id: string };
     const userId = (request as any).user.userId;
     db.prepare('INSERT INTO shares (mediaId, userId) VALUES (?, ?)').run(parseInt(id), userId);
@@ -52,7 +52,7 @@ export function registerInteractionRoutes(app: FastifyInstance) {
   });
 
   // 댓글 목록 (대댓글 포함, parentId/editedAt 반환)
-  app.get('/api/media/:id/comments', { preHandler: authenticate }, async (request) => {
+  app.get('/api/media/:id/comments', { preHandler: [authenticate, requireApproved] }, async (request) => {
     const { id } = request.params as { id: string };
     const rows = db.prepare(`
       SELECT c.id, c.content, c.createdAt, c.parentId, c.editedAt,
@@ -66,7 +66,7 @@ export function registerInteractionRoutes(app: FastifyInstance) {
   });
 
   // 댓글 작성 (parentId 있으면 대댓글)
-  app.post('/api/media/:id/comments', { preHandler: authenticate }, async (request) => {
+  app.post('/api/media/:id/comments', { preHandler: [authenticate, requireApproved] }, async (request) => {
     const { id } = request.params as { id: string };
     const userId = (request as any).user.userId;
     const { content, parentId } = request.body as { content: string; parentId?: number };
@@ -97,7 +97,7 @@ export function registerInteractionRoutes(app: FastifyInstance) {
   });
 
   // 댓글 수정 (작성자/마스터만)
-  app.patch('/api/comments/:id', { preHandler: authenticate }, async (request, reply) => {
+  app.patch('/api/comments/:id', { preHandler: [authenticate, requireApproved] }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const { userId, role } = (request as any).user;
     const { content } = request.body as { content: string };
@@ -124,7 +124,7 @@ export function registerInteractionRoutes(app: FastifyInstance) {
   });
 
   // 댓글 삭제 (대댓글도 함께 삭제)
-  app.delete('/api/comments/:id', { preHandler: authenticate }, async (request, reply) => {
+  app.delete('/api/comments/:id', { preHandler: [authenticate, requireApproved] }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const { userId, role } = (request as any).user;
 

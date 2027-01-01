@@ -8,6 +8,10 @@ interface AdminUser {
   name: string;
   profileImage: string | null;
   role: string;
+  status?: 'approved' | 'pending' | 'rejected';
+  intro?: string;
+  requestedAt?: string | null;
+  decidedAt?: string | null;
   provider: string;
   createdAt: string;
   banned: number;
@@ -45,6 +49,16 @@ export default function Admin({ user, onBack }: Props) {
   useEffect(() => {
     loadUsers();
   }, [loadUsers]);
+
+  const handleDecide = useCallback(async (id: number, status: 'approved' | 'rejected') => {
+    try {
+      await api.decideUser(id, status);
+      setUsers(prev => prev.map(u => u.id === id ? { ...u, status } : u));
+      showToast(status === 'approved' ? '승인했어요' : '거절했어요', 'info');
+    } catch {
+      showToast('처리하지 못했어요');
+    }
+  }, []);
 
   const handleBan = useCallback(async (id: number, banned: boolean) => {
     try {
@@ -97,7 +111,7 @@ export default function Admin({ user, onBack }: Props) {
         ) : (
           <div className={styles.userList}>
             {users.map(u => (
-              <div key={u.id} className={`${styles.userCard} ${u.banned ? styles.banned : ''}`}>
+              <div key={u.id} className={`${styles.userCard} ${u.banned ? styles.banned : ''} ${u.status === 'pending' ? styles.pending : ''}`}>
                 <div className={styles.userTop}>
                   <div className={styles.userAvatar}>
                     {u.profileImage
@@ -109,6 +123,8 @@ export default function Admin({ user, onBack }: Props) {
                     <div className={styles.userName}>
                       {u.name}
                       {u.role === 'master' && <span className={styles.badge}>관리자</span>}
+                      {u.status === 'pending' && <span className={styles.badgePending}>승인 대기</span>}
+                      {u.status === 'rejected' && <span className={styles.badgeBan}>거절됨</span>}
                       {u.banned ? <span className={styles.badgeBan}>차단됨</span> : null}
                     </div>
                     <div className={styles.userMeta}>
@@ -116,6 +132,8 @@ export default function Admin({ user, onBack }: Props) {
                     </div>
                   </div>
                 </div>
+
+                {u.intro && <div className={styles.introText}>“{u.intro}”</div>}
 
                 <div className={styles.stats}>
                   <div className={styles.stat}>
@@ -142,12 +160,27 @@ export default function Admin({ user, onBack }: Props) {
 
                 {u.role !== 'master' && (
                   <div className={styles.actions}>
-                    <button
-                      className={u.banned ? styles.unbanBtn : styles.banBtn}
-                      onClick={() => handleBan(u.id, !u.banned)}
-                    >
-                      {u.banned ? '차단 해제' : '차단'}
-                    </button>
+                    {u.status === 'pending' ? (
+                      <>
+                        <button className={styles.approveBtn} onClick={() => void handleDecide(u.id, 'approved')}>
+                          승인
+                        </button>
+                        <button className={styles.rejectBtn} onClick={() => void handleDecide(u.id, 'rejected')}>
+                          거절
+                        </button>
+                      </>
+                    ) : u.status === 'rejected' ? (
+                      <button className={styles.approveBtn} onClick={() => void handleDecide(u.id, 'approved')}>
+                        승인
+                      </button>
+                    ) : (
+                      <button
+                        className={u.banned ? styles.unbanBtn : styles.banBtn}
+                        onClick={() => handleBan(u.id, !u.banned)}
+                      >
+                        {u.banned ? '차단 해제' : '차단'}
+                      </button>
+                    )}
                     <button className={styles.deleteBtn} onClick={() => handleDelete(u.id, u.name)}>
                       삭제
                     </button>

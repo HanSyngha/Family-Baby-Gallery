@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import fs from 'fs';
 import path from 'path';
 import db from '../db.js';
-import { authenticate } from '../auth.js';
+import { authenticate, requireApproved } from '../auth.js';
 import { notesAdminFamilyId } from '../notes-access.js';
 
 // 짱짱월드컵 (한시 기능, 2026-12-26~). 기간은 KST 기준, 그날까지 포함.
@@ -67,7 +67,7 @@ function ranking(isAdmin: boolean, userId: number) {
 }
 
 export function registerWorldcupRoutes(app: FastifyInstance) {
-  app.get('/api/worldcup', { preHandler: authenticate }, async (request) => {
+  app.get('/api/worldcup', { preHandler: [authenticate, requireApproved] }, async (request) => {
     const user = (request as any).user as { userId: number };
     const today = todayKst();
     if (today > VIEW_UNTIL) return { active: false };
@@ -81,7 +81,7 @@ export function registerWorldcupRoutes(app: FastifyInstance) {
     return { ...base, candidates: media };
   });
 
-  app.post('/api/worldcup', { preHandler: authenticate }, async (request, reply) => {
+  app.post('/api/worldcup', { preHandler: [authenticate, requireApproved] }, async (request, reply) => {
     const user = (request as any).user as { userId: number };
     if (todayKst() > VIEW_UNTIL) return reply.code(403).send({ error: '짱짱월드컵이 끝났어요.' });
     const body = (request.body || {}) as { first?: unknown; second?: unknown; thirds?: unknown };

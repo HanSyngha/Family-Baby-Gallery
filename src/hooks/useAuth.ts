@@ -73,6 +73,8 @@ export function useAuth() {
     await checkAuth(true);
   }, [checkAuth]);
 
+  const refresh = useCallback(() => checkAuth(false), [checkAuth]);
+
   const logout = useCallback(async () => {
     try {
       await api.logout();
@@ -81,5 +83,5 @@ export function useAuth() {
     setAuthError(null);
   }, []);
 
-  return { user, loading, authError, retrying, retry, logout };
+  return { user, loading, authError, retrying, retry, refresh, logout };
 }

@@ -131,6 +131,8 @@ export interface User {
   name: string;
   profileImage: string | null;
   role: string;
+  status?: 'approved' | 'pending' | 'rejected';
+  intro?: string;
   createdAt: string;
   notesEnabled?: boolean;
 }
@@ -286,6 +288,8 @@ export interface NewYearVerseState {
 
 export const api = {
   getMe: () => request<User>('/auth/me', { skipAuthRedirect: true }),
+  submitIntro: (intro: string) =>
+    request<{ ok: boolean; intro: string }>('/auth/intro', { method: 'POST', body: JSON.stringify({ intro }) }),
   logout: () => request<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
 
   getMedia: (cursor?: string | null, sort?: string, limit?: number) => {
@@ -596,6 +600,9 @@ export const api = {
     request<{ ok: boolean; shared: boolean; externalShared: boolean }>(`/media/${id}/family-scope`, { method: 'POST', body: JSON.stringify(patch) }),
 
   getUsers: () => request<User[]>('/users'),
+  getPendingCount: () => request<{ count: number }>('/users/pending-count'),
+  decideUser: (id: number, status: 'approved' | 'rejected' | 'pending') =>
+    request<{ ok: boolean; status: string }>(`/users/${id}/decide`, { method: 'POST', body: JSON.stringify({ status }) }),
   banUser: (id: number, banned: boolean) =>
     request<{ ok: boolean }>(`/users/${id}/ban`, { method: 'POST', body: JSON.stringify({ banned }) }),
   deleteUser: (id: number) => request<{ ok: boolean }>(`/users/${id}`, { method: 'DELETE' }),

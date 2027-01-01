@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import db, { familyDb } from './db.js';
 import { canUserUseNotes, resolveFamilyAdminByAccount } from './notes-access.js';
 import { NOTES_ADMIN_FAMILY_IDS } from './notes-db.js';
+import { sendPushToMasters } from './push.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret';
 // 토큰 발급 앱 식별(aud). family(peanut-family)와 같은 호스트(포트만 다름)라 쿠키 저장소를 공유하고,
@@ -54,8 +55,13 @@ export function authenticate(request: FastifyRequest, reply: FastifyReply, done:
   }
   try {
     const payload = jwt.verify(token, JWT_SECRET, { audience: JWT_AUDIENCE }) as JwtPayload;
-    const user = db.prepare('SELECT id, name, role, banned FROM users WHERE id = ?').get(payload.userId) as any;
-    if (user?.banned) {
+    const user = db.prepare('SELECT id, name, role, status, banned FROM users WHERE id = ?').get(payload.userId) as any;
+    if (!user) {
+      logAuth('USER_GONE', request, { userId: payload.userId });
+      reply.clearCookie(cookieName, { path: '/' }).code(401).send({ error: 'Unauthorized' });
+      return;
+    }
+    if (user.banned) {
       logAuth('BANNED', request, { userId: payload.userId });
       reply.clearCookie(cookieName, { path: '/' }).code(403).send({ error: 'Banned' });
       return;
@@ -63,16 +69,37 @@ export function authenticate(request: FastifyRequest, reply: FastifyReply, done:
     // /api/auth/me 요청에만 상세 로깅 (매 요청 로깅은 과다)
     if (request.url.startsWith('/api/auth/me')) {
       const iat = payload.iat ? new Date(payload.iat * 1000).toISOString() : '?';
-      logAuth('ME', request, { userId: payload.userId, name: user?.name, cookie: cookieName, issuedAt: iat });
+      logAuth('ME', request, { userId: payload.userId, name: user.name, status: user.status, cookie: cookieName, issuedAt: iat });
     }
-    // role은 토큰 발급 후 강등됐을 수 있으므로 항상 DB의 현재 role을 사용한다.
-    (request as any).user = { ...payload, role: user?.role ?? 'member' };
+    // role·status는 토큰 발급 후 바뀔 수 있으므로 항상 DB의 현재 값을 사용한다.
+    (request as any).user = {
+      ...payload,
+      role: user.role ?? 'member',
+      status: user.status || 'approved',
+      name: user.name,
+    };
     done();
   } catch {
     logAuth('INVALID_TOKEN', request, { cookie: cookieName });
     reply.clearCookie(cookieName, { path: '/' }).code(401).send({ error: 'Invalid token' });
     return;
   }
+}
+
+export function requireApproved(request: FastifyRequest, reply: FastifyReply, done: () => void) {
+  const user = (request as any).user;
+  if (!user) {
+    reply.code(401).send({ error: 'Unauthorized' });
+    return;
+  }
+  if (user.role === 'master' || user.status === 'approved') {
+    done();
+    return;
+  }
+  reply.code(403).send({
+    error: '승인 대기 중입니다',
+    code: user.status === 'rejected' ? 'rejected' : 'pending',
+  });
 }
 
 function generateToken(userId: number, role: string): string {
@@ -138,14 +165,26 @@ function upsertUser(provider: string, providerId: string, name: string, profileI
     const updatedRole = adminCheck.available
       ? (adminCheck.familyUserId !== null ? 'master' : 'member')
       : existing.role;
-    db.prepare('UPDATE users SET name = ?, profileImage = ?, role = ? WHERE id = ?').run(name, profileImage, updatedRole, existing.id);
+    if (updatedRole === 'master') {
+      db.prepare("UPDATE users SET name = ?, profileImage = ?, role = ?, status = 'approved' WHERE id = ?").run(name, profileImage, updatedRole, existing.id);
+    } else {
+      db.prepare('UPDATE users SET name = ?, profileImage = ?, role = ? WHERE id = ?').run(name, profileImage, updatedRole, existing.id);
+    }
     return { id: existing.id, role: updatedRole };
   }
 
   const role = adminCheck.available && adminCheck.familyUserId !== null ? 'master' : 'member';
+  const status = role === 'master' ? 'approved' : 'pending';
 
-  const result = db.prepare('INSERT INTO users (provider, providerId, name, profileImage, role) VALUES (?, ?, ?, ?, ?)').run(provider, providerId, name, profileImage, role);
-  return { id: result.lastInsertRowid as number, role };
+  const result = db.prepare(`
+    INSERT INTO users (provider, providerId, name, profileImage, role, status, requestedAt)
+    VALUES (?, ?, ?, ?, ?, ?, datetime('now', '+9 hours'))
+  `).run(provider, providerId, name, profileImage, role, status);
+  const newId = result.lastInsertRowid as number;
+  if (status === 'pending') {
+    sendPushToMasters('땅콩땅콩 가입 승인 요청', `${name}님이 승인을 기다리고 있어요`, '/', 'pending-user');
+  }
+  return { id: newId, role };
 }
 
 // OAuth 콜백에서 쿠키 이름 결정 (pnapp_mode 쿠키로 판별). 'app_mode'는 family와 이름이 겹쳐
@@ -308,7 +347,7 @@ export function registerAuthRoutes(app: FastifyInstance) {
   // --- 현재 사용자 정보 ---
   app.get('/api/auth/me', { preHandler: authenticate }, async (request, reply) => {
     const { userId } = (request as any).user;
-    const user = db.prepare('SELECT id, name, profileImage, role, createdAt FROM users WHERE id = ?').get(userId) as any;
+    const user = db.prepare('SELECT id, name, profileImage, role, status, intro, createdAt FROM users WHERE id = ?').get(userId) as any;
     // refresh 도입 전 로그인한 세션(access 쿠키만 있음)에 refresh 쿠키를 심어 준다.
     if (user && !request.cookies?.[REFRESH_COOKIE]) {
       const secure = BASE_URL.startsWith('https');
@@ -320,6 +359,19 @@ export function registerAuthRoutes(app: FastifyInstance) {
       return { ...user, notesEnabled: true };
     }
     return user || null;
+  });
+
+  // --- 승인 요청 자기소개 등록/수정 (승인 전에도 허용) ---
+  app.post('/api/auth/intro', { preHandler: authenticate }, async (request, reply) => {
+    const { userId, name, status } = (request as any).user;
+    const raw = (request.body as { intro?: unknown } | undefined)?.intro;
+    const intro = typeof raw === 'string' ? raw.trim().slice(0, 200) : '';
+    if (!intro) return reply.code(400).send({ error: '소개를 입력해 주세요' });
+    db.prepare('UPDATE users SET intro = ? WHERE id = ?').run(intro, userId);
+    if (status === 'pending') {
+      sendPushToMasters('땅콩땅콩 가입 소개 도착', `${name || '사용자'}: ${intro.slice(0, 60)}`, '/', 'pending-user');
+    }
+    return { ok: true, intro };
   });
 
   // --- 로그아웃 ---

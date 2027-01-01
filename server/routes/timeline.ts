@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { authenticate } from '../auth.js';
+import { authenticate, requireApproved } from '../auth.js';
 import db from '../db.js';
 import { getNotesDb } from '../notes-db.js';
 import { notesAdminFamilyId } from '../notes-access.js';
@@ -19,7 +19,7 @@ type Year = { year: string; total: number; months: Month[] };
 const cache = new Map<string, { at: number; data: { years: Year[]; total: number; first: string | null } }>();
 
 export function registerTimelineRoutes(app: FastifyInstance) {
-  app.get('/api/timeline', { preHandler: authenticate }, async (request) => {
+  app.get('/api/timeline', { preHandler: [authenticate, requireApproved] }, async (request) => {
     const admin = notesAdminFamilyId((request as any).user) != null;
     const key = admin ? 'admin' : 'viewer';
     const hit = cache.get(key);

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { authenticate } from '../auth.js';
+import { authenticate, requireApproved } from '../auth.js';
 import { enqueue, getQueueStatus, hasPendingHash } from '../upload-queue.js';
 import db, { familyDb } from '../db.js';
 import path from 'path';
@@ -178,7 +178,7 @@ function topSortedRows(table: 'likes' | 'views', baseQuery: string, userId: numb
 
 export function registerMediaRoutes(app: FastifyInstance) {
   // 미디어 목록 (커서 기반 페이지네이션, sort 지원)
-  app.get('/api/media', { preHandler: authenticate }, async (request) => {
+  app.get('/api/media', { preHandler: [authenticate, requireApproved] }, async (request) => {
     const { cursor, after, limit = '20', sort = 'recent' } = request.query as { cursor?: string; after?: string; limit?: string; sort?: string };
     const lim = Math.min(parseInt(limit), 50);
     const { userId, role } = (request as any).user;
@@ -241,7 +241,7 @@ export function registerMediaRoutes(app: FastifyInstance) {
   });
 
   // 쇼츠형 영상 피드: 전체 갤러리 목록과 분리해 영상만 가볍게 페이지네이션한다.
-  app.get('/api/media/videos', { preHandler: authenticate }, async (request) => {
+  app.get('/api/media/videos', { preHandler: [authenticate, requireApproved] }, async (request) => {
     const { cursor, limit = '12' } = request.query as { cursor?: string; limit?: string };
     const lim = Math.min(Math.max(parseInt(limit) || 12, 1), 24);
     const { userId, role } = (request as any).user;
@@ -300,18 +300,18 @@ export function registerMediaRoutes(app: FastifyInstance) {
     return `${r.cnt}:${r.maxId}:${r.sumId}:${r.maxCreatedAt}:${r.sumTs}`;
   };
 
-  app.get('/api/media/dates', { preHandler: authenticate }, async () => {
+  app.get('/api/media/dates', { preHandler: [authenticate, requireApproved] }, async () => {
     const rows = db.prepare('SELECT DISTINCT substr(createdAt, 1, 10) AS d FROM media ORDER BY d DESC').all() as { d: string | null }[];
     return { days: rows.map(r => r.d).filter((d): d is string => !!d && d.length === 10), version: getMediaVersionSig() };
   });
 
   // 변경 여부만 빠르게 확인(앱 복귀 시 onlyIfChanged 용)
-  app.get('/api/media/version', { preHandler: authenticate }, async () => {
+  app.get('/api/media/version', { preHandler: [authenticate, requireApproved] }, async () => {
     return { version: getMediaVersionSig() };
   });
 
   // 단일 미디어 상세
-  app.get('/api/media/:id', { preHandler: authenticate }, async (request, reply) => {
+  app.get('/api/media/:id', { preHandler: [authenticate, requireApproved] }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const { userId, role } = (request as any).user;
 
@@ -345,7 +345,7 @@ export function registerMediaRoutes(app: FastifyInstance) {
   });
 
   // 업로드 전 중복 체크 (해시)
-  app.post('/api/media/check-duplicate', { preHandler: authenticate }, async (request) => {
+  app.post('/api/media/check-duplicate', { preHandler: [authenticate, requireApproved] }, async (request) => {
     const { hash } = request.body as { hash: string };
     if (!hash) return { duplicate: false };
     const existing = db.prepare('SELECT id FROM media WHERE hash = ?').get(hash) as any;
@@ -357,12 +357,12 @@ export function registerMediaRoutes(app: FastifyInstance) {
   });
 
   // 처리 큐 상태
-  app.get('/api/media/processing', { preHandler: authenticate }, async () => {
+  app.get('/api/media/processing', { preHandler: [authenticate, requireApproved] }, async () => {
     return getQueueStatus();
   });
 
   // 업로드
-  app.post('/api/media/upload', { preHandler: authenticate }, async (request, reply) => {
+  app.post('/api/media/upload', { preHandler: [authenticate, requireApproved] }, async (request, reply) => {
     // 업로드 복원(#3): 기본 활성. env UPLOAD_ENABLED='false'로만 비활성(kill-switch).
     if (process.env.UPLOAD_ENABLED === 'false') {
       return reply.code(403).send({ error: '이 앱에서는 업로드가 비활성화되어 있습니다' });
@@ -426,7 +426,7 @@ export function registerMediaRoutes(app: FastifyInstance) {
   const chunkCleanupTimer = setInterval(cleanupStaleChunks, 30 * 60 * 1000);
   chunkCleanupTimer.unref?.();
 
-  app.post('/api/media/upload/init', { preHandler: authenticate }, async (request, reply) => {
+  app.post('/api/media/upload/init', { preHandler: [authenticate, requireApproved] }, async (request, reply) => {
     if (process.env.UPLOAD_ENABLED === 'false') {
       return reply.code(403).send({ error: '이 앱에서는 업로드가 비활성화되어 있습니다' });
     }
@@ -501,7 +501,9 @@ export function registerMediaRoutes(app: FastifyInstance) {
   // 조각은 로그인(쿠키·Bearer) 또는 init이 준 조각 열쇠(X-Upload-Key)로 받는다.
   const chunkAuth = (request: any, reply: any, done: () => void) => {
     if (typeof request.headers['x-upload-key'] === 'string') return done();
-    authenticate(request, reply, done);
+    authenticate(request, reply, () => {
+      requireApproved(request, reply, done);
+    });
   };
 
   app.put('/api/media/upload/chunk/:uploadId/:index', { preHandler: chunkAuth }, async (request, reply) => {
@@ -558,7 +560,7 @@ export function registerMediaRoutes(app: FastifyInstance) {
     }
   });
 
-  app.post('/api/media/upload/complete/:uploadId', { preHandler: authenticate }, async (request, reply) => {
+  app.post('/api/media/upload/complete/:uploadId', { preHandler: [authenticate, requireApproved] }, async (request, reply) => {
     if (process.env.UPLOAD_ENABLED === 'false') {
       return reply.code(403).send({ error: '이 앱에서는 업로드가 비활성화되어 있습니다' });
     }
@@ -633,7 +635,7 @@ export function registerMediaRoutes(app: FastifyInstance) {
   });
 
   // 날짜 수정
-  app.patch('/api/media/:id', { preHandler: authenticate }, async (request, reply) => {
+  app.patch('/api/media/:id', { preHandler: [authenticate, requireApproved] }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const { userId, role } = (request as any).user;
     const { createdAt } = request.body as { createdAt: string };
@@ -674,7 +676,7 @@ export function registerMediaRoutes(app: FastifyInstance) {
   });
 
   // 삭제
-  app.delete('/api/media/:id', { preHandler: authenticate }, async (request, reply) => {
+  app.delete('/api/media/:id', { preHandler: [authenticate, requireApproved] }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const { userId, role } = (request as any).user;
 
@@ -700,7 +702,7 @@ export function registerMediaRoutes(app: FastifyInstance) {
   });
 
   // 원본 파일 서빙 (Range Request 지원)
-  app.get('/api/media/:id/file', { preHandler: authenticate }, async (request, reply) => {
+  app.get('/api/media/:id/file', { preHandler: [authenticate, requireApproved] }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const media = db.prepare('SELECT filename, mimeType, size, source FROM media WHERE id = ?').get(parseInt(id)) as any;
     if (!media) return reply.code(404).send({ error: 'Not found' });
@@ -736,7 +738,7 @@ export function registerMediaRoutes(app: FastifyInstance) {
   });
 
   // 썸네일 서빙
-  app.get('/api/media/:id/thumb', { preHandler: authenticate }, async (request, reply) => {
+  app.get('/api/media/:id/thumb', { preHandler: [authenticate, requireApproved] }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const media = db.prepare('SELECT filename, type, source FROM media WHERE id = ?').get(parseInt(id)) as any;
     if (!media) return reply.code(404).send({ error: 'Not found' });
@@ -778,7 +780,7 @@ export function registerMediaRoutes(app: FastifyInstance) {
   });
 
   // HLS playlist 서빙
-  app.get('/api/media/:id/hls/playlist.m3u8', { preHandler: authenticate }, async (request, reply) => {
+  app.get('/api/media/:id/hls/playlist.m3u8', { preHandler: [authenticate, requireApproved] }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const media = db.prepare('SELECT filename, source FROM media WHERE id = ?').get(parseInt(id)) as any;
     if (!media) return reply.code(404).send({ error: 'Not found' });
@@ -794,7 +796,7 @@ export function registerMediaRoutes(app: FastifyInstance) {
   });
 
   // HLS segment 서빙
-  app.get('/api/media/:id/hls/:segment', { preHandler: authenticate }, async (request, reply) => {
+  app.get('/api/media/:id/hls/:segment', { preHandler: [authenticate, requireApproved] }, async (request, reply) => {
     const { id, segment } = request.params as { id: string; segment: string };
     if (segment.includes('/') || segment.includes('\\') || segment.includes('..')) {
       return reply.code(400).send({ error: 'Invalid segment' });
@@ -814,7 +816,7 @@ export function registerMediaRoutes(app: FastifyInstance) {
   });
 
   // 다운로드 (원본 다운로드 + 기록)
-  app.get('/api/media/:id/download', { preHandler: authenticate }, async (request, reply) => {
+  app.get('/api/media/:id/download', { preHandler: [authenticate, requireApproved] }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const userId = (request as any).user.userId;
 
@@ -864,7 +866,7 @@ export function registerMediaRoutes(app: FastifyInstance) {
     }
   }
 
-  app.get('/api/media/:id/family-scope', { preHandler: authenticate }, async (request, reply) => {
+  app.get('/api/media/:id/family-scope', { preHandler: [authenticate, requireApproved] }, async (request, reply) => {
     const { role } = (request as any).user;
     if (role !== 'master') return reply.code(403).send({ error: 'Forbidden' });
     const fam = findFamilyMedia(parseInt((request.params as { id: string }).id));
@@ -872,7 +874,7 @@ export function registerMediaRoutes(app: FastifyInstance) {
     return { linked: true, familyMediaId: fam.id, shared: fam.visibility === 'shared', externalShared: !!fam.externalShared };
   });
 
-  app.post('/api/media/:id/family-scope', { preHandler: authenticate }, async (request, reply) => {
+  app.post('/api/media/:id/family-scope', { preHandler: [authenticate, requireApproved] }, async (request, reply) => {
     const { role } = (request as any).user;
     if (role !== 'master') return reply.code(403).send({ error: 'Forbidden' });
     if (!familyDb) return reply.code(400).send({ error: '가족 앱 연결 불가' });
@@ -910,11 +912,11 @@ export function registerMediaRoutes(app: FastifyInstance) {
     }
   });
 
-  app.get('/api/gallery-events', { preHandler: authenticate }, async () => {
+  app.get('/api/gallery-events', { preHandler: [authenticate, requireApproved] }, async () => {
     return db.prepare('SELECT id, startDate, endDate, title, color FROM gallery_events ORDER BY startDate DESC').all();
   });
 
-  app.post('/api/gallery-events', { preHandler: authenticate }, async (request, reply) => {
+  app.post('/api/gallery-events', { preHandler: [authenticate, requireApproved] }, async (request, reply) => {
     const { userId, role } = (request as any).user;
     if (role !== 'master') return reply.code(403).send({ error: '관리자만 가능합니다' });
     let { startDate, endDate, title, color } = request.body as { startDate: string; endDate: string; title: string; color?: string };
@@ -928,7 +930,7 @@ export function registerMediaRoutes(app: FastifyInstance) {
     return db.prepare('SELECT id, startDate, endDate, title, color FROM gallery_events WHERE id = ?').get(r.lastInsertRowid);
   });
 
-  app.patch('/api/gallery-events/:id', { preHandler: authenticate }, async (request, reply) => {
+  app.patch('/api/gallery-events/:id', { preHandler: [authenticate, requireApproved] }, async (request, reply) => {
     if ((request as any).user.role !== 'master') return reply.code(403).send({ error: '관리자만 가능합니다' });
     const { id } = request.params as { id: string };
     let { startDate, endDate, title, color } = request.body as { startDate: string; endDate: string; title: string; color?: string };
@@ -944,7 +946,7 @@ export function registerMediaRoutes(app: FastifyInstance) {
     return db.prepare('SELECT id, startDate, endDate, title, color FROM gallery_events WHERE id = ?').get(parseInt(id));
   });
 
-  app.delete('/api/gallery-events/:id', { preHandler: authenticate }, async (request, reply) => {
+  app.delete('/api/gallery-events/:id', { preHandler: [authenticate, requireApproved] }, async (request, reply) => {
     if ((request as any).user.role !== 'master') return reply.code(403).send({ error: '관리자만 가능합니다' });
     const { id } = request.params as { id: string };
     db.prepare('DELETE FROM gallery_events WHERE id = ?').run(parseInt(id));
@@ -952,7 +954,7 @@ export function registerMediaRoutes(app: FastifyInstance) {
   });
 
   // 구 앱 → 신규 앱(family) 단방향 적용 (복사本, 신규 앱은 이후 독립 수정 가능)
-  app.post('/api/gallery-events/:id/apply-to-family', { preHandler: authenticate }, async (request, reply) => {
+  app.post('/api/gallery-events/:id/apply-to-family', { preHandler: [authenticate, requireApproved] }, async (request, reply) => {
     if ((request as any).user.role !== 'master') return reply.code(403).send({ error: '관리자만 가능합니다' });
     if (!familyDb) return reply.code(400).send({ error: '신규 앱 연결 불가' });
     const { id } = request.params as { id: string };
