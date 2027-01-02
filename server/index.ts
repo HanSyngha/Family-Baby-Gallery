@@ -17,6 +17,7 @@ import { registerMediaNoteRoutes } from './routes/media-notes.js';
 import { registerTimelineRoutes } from './routes/timeline.js';
 import { registerWorldcupRoutes } from './routes/worldcup.js';
 import { registerNewYearVerseRoutes } from './routes/newyear-verse.js';
+import { registerSurveyRoutes } from './routes/survey.js';
 import { cleanupOrphanFiles } from './orphan-cleanup.js';
 import { discardPendingUploadPushes } from './upload-queue.js';
 
@@ -75,6 +76,7 @@ registerMediaNoteRoutes(app);
 registerTimelineRoutes(app);
 registerWorldcupRoutes(app);
 registerNewYearVerseRoutes(app);
+registerSurveyRoutes(app);
 
 // SPA 정적 파일 서빙 (production)
 const publicDir = path.resolve('dist/public');

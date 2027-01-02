@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { api, type User } from '../api';
+import { api, type User, type SurveyResultsResponse } from '../api';
 import { showToast } from '../components/ui/Toast';
 import styles from './Admin.module.css';
 
@@ -29,15 +29,20 @@ interface Props {
 
 export default function Admin({ user, onBack }: Props) {
   const [users, setUsers] = useState<AdminUser[]>([]);
+  const [surveyResults, setSurveyResults] = useState<SurveyResultsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
 
   const loadUsers = useCallback(() => {
     setLoading(true);
     setLoadError(false);
-    api.getUsers()
-      .then((data) => {
+    Promise.all([
+      api.getUsers(),
+      api.getSurveyResults().catch(() => null),
+    ])
+      .then(([data, survey]) => {
         setUsers(data as unknown as AdminUser[]);
+        setSurveyResults(survey);
         setLoadError(false);
       })
       .catch(() => {
@@ -110,6 +115,49 @@ export default function Admin({ user, onBack }: Props) {
           </div>
         ) : (
           <div className={styles.userList}>
+            {surveyResults?.survey && (() => {
+              const yesList = surveyResults.responses.filter(r => r.answer === 'yes');
+              const noList = surveyResults.responses.filter(r => r.answer === 'no');
+              const pending = surveyResults.pendingUsers;
+              return (
+                <div className={styles.surveyCard}>
+                  <div className={styles.surveyHeader}>
+                    <span className={styles.surveyBadge}>설문</span>
+                    <span className={styles.surveyTitle}>{surveyResults.survey.title}</span>
+                  </div>
+                  <div className={styles.surveySummary}>
+                    <span className={styles.surveyChipYes}>알아요 {yesList.length}</span>
+                    <span className={styles.surveyChipNo}>몰라요 {noList.length}</span>
+                    <span className={styles.surveyChipPending}>미응답 {pending.length}</span>
+                  </div>
+                  {yesList.length > 0 && (
+                    <div className={styles.surveyYesList}>
+                      {yesList.map(r => (
+                        <div key={r.userId} className={styles.surveyYesItem}>
+                          <div className={styles.surveyYesTop}>
+                            <strong>{r.name}</strong>
+                            <span className={styles.surveyTime}>{r.createdAt.slice(5, 16).replace(' ', ' ')}</span>
+                          </div>
+                          {r.memo && <div className={styles.surveyMemo}>“{r.memo}”</div>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {noList.length > 0 && (
+                    <div className={styles.surveyNamesRow}>
+                      <span className={styles.surveyNamesLabel}>몰라요:</span>{' '}
+                      {noList.map(r => r.name).join(', ')}
+                    </div>
+                  )}
+                  {pending.length > 0 && (
+                    <div className={styles.surveyNamesRow}>
+                      <span className={styles.surveyNamesLabel}>미응답:</span>{' '}
+                      {pending.map(u => u.name).join(', ')}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
             {users.map(u => (
               <div key={u.id} className={`${styles.userCard} ${u.banned ? styles.banned : ''} ${u.status === 'pending' ? styles.pending : ''}`}>
                 <div className={styles.userTop}>

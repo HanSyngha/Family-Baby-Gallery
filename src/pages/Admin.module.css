@@ -228,3 +228,110 @@
 }
 
 .deleteBtn:hover { background: #fee2e2; }
+
+.surveyCard {
+  background: #fffdf7;
+  border: 1px solid #e6c888;
+  border-radius: var(--radius-lg);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.surveyHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.surveyBadge {
+  font-size: 11px;
+  font-weight: 700;
+  color: #92400e;
+  background: #fef3c7;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.surveyTitle {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.surveySummary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.surveyChipYes,
+.surveyChipNo,
+.surveyChipPending {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.surveyChipYes {
+  color: #166534;
+  background: #dcfce7;
+}
+
+.surveyChipNo {
+  color: #475569;
+  background: #f1f5f9;
+}
+
+.surveyChipPending {
+  color: #92400e;
+  background: #fef3c7;
+}
+
+.surveyYesList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.surveyYesItem {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  font-size: 13px;
+}
+
+.surveyYesTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.surveyTime {
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+}
+
+.surveyMemo {
+  margin-top: 4px;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.surveyNamesRow {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.surveyNamesLabel {
+  font-weight: 700;
+  color: var(--color-text);
+}

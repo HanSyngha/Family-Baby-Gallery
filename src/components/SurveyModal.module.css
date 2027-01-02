@@ -1,0 +1,131 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1400;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  background: rgba(24, 19, 12, 0.62);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.card {
+  width: min(360px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  background: var(--color-surface, #fff);
+  border: 1px solid var(--color-border-light, #ece6da);
+  border-radius: 20px;
+  padding: 24px 20px 20px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+  text-align: center;
+}
+
+.badge {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: #92400e;
+  background: #fef3c7;
+  padding: 4px 10px;
+  border-radius: 999px;
+  margin-bottom: 12px;
+}
+
+.title {
+  margin: 0 0 10px;
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1.35;
+  color: var(--color-text, #1f1a14);
+  letter-spacing: -0.3px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.body {
+  margin: 0 0 18px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--color-text-secondary, #5a5147);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 46px;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--color-border, #d8d0c2);
+  background: var(--color-bg, #faf8f4);
+  color: var(--color-text, #1f1a14);
+  font-size: 15px;
+  outline: none;
+}
+
+.input:focus {
+  border-color: var(--color-primary, #946b2d);
+  box-shadow: 0 0 0 3px rgba(148, 107, 45, 0.14);
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.primaryBtn,
+.secondaryBtn {
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: opacity 0.15s, transform 0.1s;
+  word-break: keep-all;
+}
+
+.primaryBtn {
+  border: none;
+  background: linear-gradient(135deg, #b88a3c, #8b6320);
+  color: #fff;
+}
+
+.secondaryBtn {
+  border: 1px solid var(--color-border, #d8d0c2);
+  background: var(--color-bg, #faf8f4);
+  color: var(--color-text, #1f1a14);
+}
+
+.primaryBtn:active,
+.secondaryBtn:active {
+  transform: scale(0.99);
+}
+
+.primaryBtn:disabled,
+.secondaryBtn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+@media (max-width: 300px) {
+  .card {
+    padding: 20px 14px 16px;
+    border-radius: 16px;
+  }
+
+  .title {
+    font-size: 17px;
+  }
+
+  .body {
+    font-size: 13px;
+  }
+}

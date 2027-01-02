@@ -295,3 +295,13 @@ db.exec(`CREATE TABLE IF NOT EXISTS newyear_verse_draws (
   cardId   INTEGER NOT NULL UNIQUE,
   drawnAt  TEXT DEFAULT (datetime('now', '+9 hours'))
 )`);
+
+// ── 일회성 사용자 확인 설문 (문구는 data/active-survey.json에서 런타임 로드) ──
+db.exec(`CREATE TABLE IF NOT EXISTS user_surveys (
+  surveyKey TEXT NOT NULL,
+  userId    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  answer    TEXT NOT NULL,
+  memo      TEXT NOT NULL DEFAULT '',
+  createdAt TEXT DEFAULT (datetime('now', '+9 hours')),
+  PRIMARY KEY (surveyKey, userId)
+)`);

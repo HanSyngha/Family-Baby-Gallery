@@ -286,6 +286,35 @@ export interface NewYearVerseState {
   allCards?: NewYearVerseAdminCard[];
 }
 
+export interface SurveyConfig {
+  key: string;
+  title: string;
+  body: string;
+  yesLabel: string;
+  noLabel: string;
+  memoPrompt?: string;
+}
+
+export interface ActiveSurveyResponse {
+  active: boolean;
+  survey: SurveyConfig | null;
+}
+
+export interface SurveyResultsResponse {
+  survey: SurveyConfig | null;
+  responses: {
+    userId: number;
+    name: string;
+    answer: 'yes' | 'no';
+    memo: string;
+    createdAt: string;
+  }[];
+  pendingUsers: {
+    id: number;
+    name: string;
+  }[];
+}
+
 export const api = {
   getMe: () => request<User>('/auth/me', { skipAuthRedirect: true }),
   submitIntro: (intro: string) =>
@@ -666,6 +695,12 @@ export const api = {
     const s = qs.toString();
     return `${BASE}/newyear-verse/image/${cardId}${s ? `?${s}` : ''}`;
   },
+
+  // 일회성 사용자 확인 설문
+  getActiveSurvey: () => request<ActiveSurveyResponse>('/survey/active'),
+  respondSurvey: (payload: { key: string; answer: 'yes' | 'no'; memo?: string }) =>
+    request<{ ok: boolean }>('/survey/respond', { method: 'POST', body: JSON.stringify(payload) }),
+  getSurveyResults: () => request<SurveyResultsResponse>('/survey/results'),
 
   fileUrl: (id: number, v?: string) => `${BASE}/media/${id}/file?cv=${MEDIA_CV}${v ? `&v=${v}` : ''}`,
   hlsUrl: (id: number) => `${BASE}/media/${id}/hls/playlist.m3u8`,

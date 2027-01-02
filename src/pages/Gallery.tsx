@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { takeGalleryReturn } from '../lib/galleryReturn';
 import { useState, useCallback, useEffect, useLayoutEffect, useRef, useMemo, lazy, Suspense } from 'react';
-import { api, type User, type MediaItem, type GalleryEvent, type WorldcupState, type NewYearVerseState } from '../api';
+import { api, type User, type MediaItem, type GalleryEvent, type WorldcupState, type NewYearVerseState, type SurveyConfig } from '../api';
 import { loadHls } from '../lib/viewerPreload';
 import { useUploadQueue } from '../hooks/useUploadQueue';
 import { useProcessingStatus } from '../hooks/useProcessingStatus';
@@ -15,6 +15,7 @@ const UploadModal = lazy(() => import('../components/UploadModal'));
 const Admin = lazy(() => import('./Admin'));
 const WorldcupModal = lazy(() => import('../components/WorldcupModal'));
 const NewYearVerseModal = lazy(() => import('../components/NewYearVerseModal'));
+const SurveyModal = lazy(() => import('../components/SurveyModal'));
 import DateScrubber from '../components/DateScrubber';
 import styles from './Gallery.module.css';
 import { showToast } from '../components/ui/Toast';
@@ -67,6 +68,7 @@ export default function Gallery({ user, onLogout }: Props) {
   const [verseState, setVerseState] = useState<NewYearVerseState | null>(null);
   const [showVerse, setShowVerse] = useState(false);
   const [showVerseGuide, setShowVerseGuide] = useState(false);
+  const [activeSurvey, setActiveSurvey] = useState<SurveyConfig | null>(null);
   const [sort, setSort] = useState<SortMode>('recent');
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
@@ -187,6 +189,16 @@ export default function Gallery({ user, onLogout }: Props) {
         sessionStorage.setItem(seenKey, '1');
       } catch { /* ignore */ }
       setShowVerse(true);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [user.id]);
+
+  // 일회성 사용자 확인 설문 (미응답 승인 사용자에게 1회 표시)
+  useEffect(() => {
+    let alive = true;
+    api.getActiveSurvey().then(d => {
+      if (!alive) return;
+      if (d.active && d.survey) setActiveSurvey(d.survey);
     }).catch(() => {});
     return () => { alive = false; };
   }, [user.id]);
@@ -1126,6 +1138,15 @@ export default function Gallery({ user, onLogout }: Props) {
             initialData={verseState}
             onUpdate={setVerseState}
             onClose={closeVerse}
+          />
+        </Suspense>
+      )}
+
+      {activeSurvey && !showVerse && !showWorldcup && (
+        <Suspense fallback={null}>
+          <SurveyModal
+            survey={activeSurvey}
+            onDone={() => setActiveSurvey(null)}
           />
         </Suspense>
       )}
